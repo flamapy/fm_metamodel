@@ -10,7 +10,7 @@ from .fm_metrics import FMMetrics
 from .fm_generate_random_attribute import GenerateRandomAttribute
 from .fm_generate_random_feature_model import GenerateRandomFeatureModel
 from .fm_variation_points import FMVariationPoints
-from .fm_language_level import FMLanguageLevel, LanguageLevel, MajorLevel, MinorLevel
+from .fm_language_level import FMLanguageLevel
 
 
 __all__ = [
@@ -26,8 +26,5 @@ __all__ = [
            'FMMetrics',
            'FMVariationPoints',
            'GenerateRandomAttribute',
-           'GenerateRandomFeatureModel',
-           'LanguageLevel',
-           'MajorLevel',
-           'MinorLevel'
+           'GenerateRandomFeatureModel'
 ]
