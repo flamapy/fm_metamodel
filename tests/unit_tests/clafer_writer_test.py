@@ -73,8 +73,7 @@ def test_clafer_mandatory_child_is_not_put_in_the_group(tmp_path) -> None:
     assert 'abstract R\n\tB\n\tE ?\n\txor R_1\n\t\tC ?\n\t\tD ?\n' in text
 
 
-def test_clafer_arithmetic_constraints_are_omitted(tmp_path) -> None:
-    text, _ = _clafer(tmp_path, 'features\n    R\n        optional\n            A {Price 3}\n'
-                                '            B\nconstraints\n    A => B\n    A.Price > 2\n')
-    assert '[A => B]' in text
-    assert 'GREATER' not in text and '> 2' not in text
+def test_clafer_arithmetic_constraints_are_rejected(tmp_path) -> None:
+    # Writing the model without them would describe a different model (flamapy/flamapy#5)
+    with pytest.raises(FlamaException, match=r'non-Boolean constraint.*A\.Price > 2'):
+        _clafer(tmp_path, 'features\n    R\n        optional\n            A {Price 3}\n            B\nconstraints\n    A => B\n    A.Price > 2\n')

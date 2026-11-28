@@ -145,6 +145,11 @@ class _Encoder:
         self.clause_groups: list[tuple[str, list[list[int]]]] = []
 
     def encode(self, feature_model: FeatureModel) -> ClauseSet:
+        # Only the logical constraints are encoded; say so when others are left out (#5).
+        from flamapy.metamodels.fm_metamodel.transformations.constraint_support import (  # noqa: PLC0415  pylint: disable=import-outside-toplevel,cyclic-import
+            warn_non_boolean_constraints,
+        )
+        warn_non_boolean_constraints(feature_model, 'CNF encoding', stacklevel=5)
         for feature in feature_model.get_features():
             self._add_feature(feature)
         self._add_root(feature_model.root)

@@ -9,6 +9,9 @@ from flamapy.metamodels.fm_metamodel.transformations.fm_secure_features_names im
     FMSecureFeaturesNames,
 )
 from flamapy.metamodels.fm_metamodel.transformations.uvl_writer import xor_as_negated_equivalence
+from flamapy.metamodels.fm_metamodel.transformations.constraint_support import (
+    reject_non_boolean_constraints,
+)
 
 
 # Reserved words of the Logic2BDD expression scanner (synExpScanner.lpp).
@@ -60,6 +63,7 @@ class PLWriter(ModelToText):
         self.mapping_names: dict[str, str] = {}
 
     def transform(self) -> str:
+        reject_non_boolean_constraints(self.source_model, 'The propositional-logic format')
         secure_names = FMSecureFeaturesNames(self.source_model)
         secure_names.reserved_names |= PL_KEYWORDS
         feature_model = secure_names.transform()

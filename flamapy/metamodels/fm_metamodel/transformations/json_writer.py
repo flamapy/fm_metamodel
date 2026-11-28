@@ -10,6 +10,9 @@ from flamapy.metamodels.fm_metamodel.models import (
     FeatureModel,
     Attribute
 )
+from flamapy.metamodels.fm_metamodel.transformations.constraint_support import (
+    reject_non_boolean_constraints,
+)
 
 
 class JSONFeatureType(Enum):
@@ -38,6 +41,7 @@ class JSONWriter(ModelToText):
         self.source_model = source_model
 
     def transform(self) -> str:
+        reject_non_boolean_constraints(self.source_model, 'The JSON serialisation')
         json_object = to_json(self.source_model)
         if self.path is not None:
             with open(self.path, 'w', encoding='utf8') as file:

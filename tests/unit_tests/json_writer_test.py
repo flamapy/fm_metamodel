@@ -1,6 +1,8 @@
 """JSONWriter: names and configurations survive a round-trip."""
 import pytest
 
+from flamapy.core.exceptions import FlamaException
+
 from flamapy.metamodels.fm_metamodel.transformations import (
     JSONReader,
     JSONWriter,
@@ -52,8 +54,8 @@ def test_names_are_written_as_they_are(tmp_path) -> None:
     assert _count(back) == _count(fm)
 
 
-def test_arithmetic_constraints_are_omitted(tmp_path) -> None:
-    fm = _read_uvl(tmp_path, 'features\n    R\n        optional\n            A {Price 3}\n'
-                             '            B\nconstraints\n    A => B\n    A.Price > 2\n')
-    text = JSONWriter(str(tmp_path / 'out.json'), fm).transform()
-    assert 'GREATER' not in text
+def test_arithmetic_constraints_are_rejected(tmp_path) -> None:
+    # Writing the model without them would describe a different model (flamapy/flamapy#5)
+    fm = _read_uvl(tmp_path, 'features\n    R\n        optional\n            A {Price 3}\n            B\nconstraints\n    A => B\n    A.Price > 2\n')
+    with pytest.raises(FlamaException, match=r'non-Boolean constraint.*A\.Price > 2'):
+        JSONWriter(str(tmp_path / 'out.json'), fm).transform()

@@ -6,6 +6,9 @@ from flamapy.metamodels.fm_metamodel.models import (
     Feature,
     Constraint
 )
+from flamapy.metamodels.fm_metamodel.transformations.constraint_support import (
+    reject_non_boolean_constraints,
+)
 
 TAB = '\t'
 
@@ -21,6 +24,7 @@ class SPLOTWriter(ModelToText):
         self.source_model = source_model
 
     def transform(self) -> str:
+        reject_non_boolean_constraints(self.source_model, 'SPLOT')
         splot_str = fm_to_splot(self.source_model)
         if self.path is not None:
             with open(self.path, 'w', encoding='utf8') as file:

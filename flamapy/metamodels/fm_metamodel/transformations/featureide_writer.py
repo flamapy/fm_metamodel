@@ -19,6 +19,9 @@ from flamapy.metamodels.fm_metamodel.transformations.group_support import (
     refactor_cardinality_groups,
     refactor_mutex_groups,
 )
+from flamapy.metamodels.fm_metamodel.transformations.constraint_support import (
+    reject_non_boolean_constraints,
+)
 
 
 
@@ -53,6 +56,7 @@ class FeatureIDEWriter(ModelToText):
         self.apply_refactorings = apply_refactorings
 
     def transform(self) -> str:
+        reject_non_boolean_constraints(self._source_model, 'FeatureIDE XML')
         model = prepare_model(self._source_model, 'FeatureIDE XML',
                               [mixed_decomposition, mutex_group, cardinality_group],
                               [decompose_groups, refactor_mutex_groups,

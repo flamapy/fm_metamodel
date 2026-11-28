@@ -117,8 +117,7 @@ def test_large_cardinality_group_is_written(tmp_path) -> None:
     assert text.count('<rule>') == 2925           # C(27, 24) at-least clauses
 
 
-def test_arithmetic_constraints_are_omitted(tmp_path) -> None:
-    _, back, text = _write_read(tmp_path, 'features\n    R\n        optional\n            A {Price 3}\n'
-                                          '            B\nconstraints\n    A => B\n    A.Price > 2\n')
-    assert len(back.get_constraints()) == 1
-    assert '<imp>' in text
+def test_arithmetic_constraints_are_rejected(tmp_path) -> None:
+    # Writing the model without them would describe a different model (flamapy/flamapy#5)
+    with pytest.raises(FlamaException, match=r'non-Boolean constraint.*A\.Price > 2'):
+        _write_read(tmp_path, 'features\n    R\n        optional\n            A {Price 3}\n            B\nconstraints\n    A => B\n    A.Price > 2\n')

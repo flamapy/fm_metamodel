@@ -14,6 +14,9 @@ from flamapy.metamodels.fm_metamodel.transformations.fm_secure_features_names im
     prefix_if_not_letter,
     secure_name,
 )
+from flamapy.metamodels.fm_metamodel.transformations.constraint_support import (
+    reject_non_boolean_constraints,
+)
 
 
 ATTRIBUTED_FEATURE = 'AttributedFeature'
@@ -55,8 +58,8 @@ class ClaferWriter(ModelToText):
     (MultipleGroupDecompositionRefactoring), which adds abstract features but keeps the
     configurations of the original features.
 
-    Only the logical constraints of the model are written; arithmetic and other non-Boolean
-    constraints are omitted (as in PLWriter and FeatureIDEWriter).
+    Only the logical constraints of the model are written; a model with arithmetic or other
+    non-Boolean constraints is rejected (as in PLWriter and FeatureIDEWriter).
     """
 
     @staticmethod
@@ -71,6 +74,7 @@ class ClaferWriter(ModelToText):
         self.mapping_names: dict[str, str] = {}
 
     def transform(self) -> str:
+        reject_non_boolean_constraints(self.source_model, 'The Clafer writer')
         model = prepare_model(self.source_model, 'Clafer', [mixed_decomposition],
                               [decompose_groups], self.apply_refactorings)
         secure_names = FMSecureFeaturesNames(model)
