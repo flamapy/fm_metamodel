@@ -1,5 +1,6 @@
 import os
 import logging
+import warnings
 from typing import Any, Optional, Union
 
 from antlr4 import CommonTokenStream, FileStream
@@ -44,7 +45,14 @@ class UVLReader(TextToModel):
     def get_source_extension() -> str:
         return "uvl"
 
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, strict: bool = False) -> None:
+        """Read the UVL model at `path`.
+
+        A character the UVL lexer cannot tokenize (e.g. the leading `_` of `_Root_`) is skipped
+        with a warning by default, so models that earlier versions read keep reading; with
+        `strict=True` it makes the reader fail, as a syntax error of the parser always does.
+        """
+        self.strict: bool = strict
         self.path: str = os.sep.join(path.split(os.sep)[:-1])
         self.file: str = path.rsplit(os.sep, maxsplit=1)[-1]
         self.namespace: str = ""
@@ -63,15 +71,26 @@ class UVLReader(TextToModel):
         stream = CommonTokenStream(lexer)
         parser = UVLPythonParser(stream)
 
-        # Attach custom error listener to the lexer and the parser, so that a
-        # character the lexer cannot tokenize is reported instead of skipped
-        error_listener = CustomErrorListener()
+        # A character the lexer cannot tokenize is reported, not silently skipped: as a
+        # warning by default (the model is read without it, as before) and as an error with
+        # strict=True. Syntax errors of the parser always make the reader fail.
+        lexer_listener = CustomErrorListener()
         lexer.removeErrorListeners()
-        lexer.addErrorListener(error_listener)
+        lexer.addErrorListener(lexer_listener)
+        error_listener = CustomErrorListener()
         parser.removeErrorListeners()
         parser.addErrorListener(error_listener)
 
         self.parse_tree = parser.featureModel()
+
+        if lexer_listener.errors and self.strict:
+            error_listener.errors[:0] = lexer_listener.errors
+        elif lexer_listener.errors:
+            warnings.warn(
+                f"{self.file}: the UVL lexer skipped characters it cannot read, so the model "
+                f"is read without them ({'; '.join(lexer_listener.errors)}). "
+                "Use UVLReader(path, strict=True) to reject such models.",
+                UserWarning, stacklevel=3)
 
         if error_listener.errors:
             for error in error_listener.errors:
@@ -520,7 +539,7 @@ class UVLReader(TextToModel):
                         "Import %s not found in path %s", namespace, self.path
                     )
                     continue
-                self.imports[namespace] = UVLReader(import_path).transform()
+                self.imports[namespace] = UVLReader(import_path, strict=self.strict).transform()
             # The same model may be imported under several aliases: each one resolves to it.
             self.import_root[alias or namespace] = namespace
 
