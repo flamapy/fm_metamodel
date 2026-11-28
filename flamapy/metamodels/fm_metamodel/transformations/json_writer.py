@@ -36,12 +36,17 @@ class JSONWriter(ModelToText):
     def get_destination_extension() -> str:
         return 'json'
 
-    def __init__(self, path: str, source_model: FeatureModel):
+    def __init__(self, path: str, source_model: FeatureModel, *, boolean_only: bool = False):
+        """With ``boolean_only=True`` a model with arithmetic, aggregate or string constraints is
+        written without them, with a warning (JSON has no comments); by default it is rejected
+        (flamapy/flamapy#5)."""
         self.path = path
         self.source_model = source_model
+        self.boolean_only = boolean_only
 
     def transform(self) -> str:
-        reject_non_boolean_constraints(self.source_model, 'The JSON serialisation')
+        reject_non_boolean_constraints(self.source_model, 'The JSON serialisation',
+                                       self.boolean_only)
         json_object = to_json(self.source_model)
         if self.path is not None:
             with open(self.path, 'w', encoding='utf8') as file:

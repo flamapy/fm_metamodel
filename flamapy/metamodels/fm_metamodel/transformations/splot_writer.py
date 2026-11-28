@@ -8,6 +8,7 @@ from flamapy.metamodels.fm_metamodel.models import (
 )
 from flamapy.metamodels.fm_metamodel.transformations.constraint_support import (
     reject_non_boolean_constraints,
+    xml_comment,
 )
 
 TAB = '\t'
@@ -19,13 +20,21 @@ class SPLOTWriter(ModelToText):
     def get_destination_extension() -> str:
         return 'sxfm'
 
-    def __init__(self, path: str, source_model: FeatureModel) -> None:
+    def __init__(self, path: str, source_model: FeatureModel, *,
+                 boolean_only: bool = False) -> None:
+        """With ``boolean_only=True`` a model with arithmetic, aggregate or string constraints is
+        written without them, with a warning and a note in the file; by default it is rejected
+        (flamapy/flamapy#5)."""
         self.path = path
         self.source_model = source_model
+        self.boolean_only = boolean_only
 
     def transform(self) -> str:
-        reject_non_boolean_constraints(self.source_model, 'SPLOT')
+        note = reject_non_boolean_constraints(self.source_model, 'SPLOT', self.boolean_only)
         splot_str = fm_to_splot(self.source_model)
+        if note:
+            header, rest = splot_str.split('\n', 1)
+            splot_str = f'{header}\n<!-- {xml_comment(note)} -->\n{rest}'
         if self.path is not None:
             with open(self.path, 'w', encoding='utf8') as file:
                 file.write(splot_str)

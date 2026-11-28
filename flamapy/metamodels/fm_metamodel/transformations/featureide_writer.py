@@ -21,6 +21,7 @@ from flamapy.metamodels.fm_metamodel.transformations.group_support import (
 )
 from flamapy.metamodels.fm_metamodel.transformations.constraint_support import (
     reject_non_boolean_constraints,
+    xml_comment,
 )
 
 
@@ -50,13 +51,18 @@ class FeatureIDEWriter(ModelToText):
         return '.xml'
 
     def __init__(self, path: str, source_model: FeatureModel,
-                 apply_refactorings: bool = False) -> None:
+                 apply_refactorings: bool = False, *, boolean_only: bool = False) -> None:
+        """With ``boolean_only=True`` a model with arithmetic, aggregate or string constraints is
+        written without them, with a warning and a comment in the file; by default it is
+        rejected (flamapy/flamapy#5)."""
         self._path = path
         self._source_model = source_model
         self.apply_refactorings = apply_refactorings
+        self.boolean_only = boolean_only
 
     def transform(self) -> str:
-        reject_non_boolean_constraints(self._source_model, 'FeatureIDE XML')
+        note = reject_non_boolean_constraints(self._source_model, 'FeatureIDE XML',
+                                              self.boolean_only)
         model = prepare_model(self._source_model, 'FeatureIDE XML',
                               [mixed_decomposition, mutex_group, cardinality_group],
                               [decompose_groups, refactor_mutex_groups,
@@ -65,6 +71,8 @@ class FeatureIDEWriter(ModelToText):
         fm_tree = _to_featureidexml(model).getroot()
         if fm_tree is None:
             raise ValueError("The FeatureIDE XML tree has no root element.")
+        if note:
+            fm_tree.insert(0, ElementTree.Comment(f' {xml_comment(note)} '))
         xml_str = ElementTree.tostring(fm_tree,
                                        encoding='UTF-8',
                                        method='xml',

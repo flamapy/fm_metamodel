@@ -59,7 +59,8 @@ class ClaferWriter(ModelToText):
     configurations of the original features.
 
     Only the logical constraints of the model are written; a model with arithmetic or other
-    non-Boolean constraints is rejected (as in PLWriter and FeatureIDEWriter).
+    non-Boolean constraints is rejected (as in PLWriter and FeatureIDEWriter), or, with
+    ``boolean_only=True``, written without them, with a warning and a comment in the file.
     """
 
     @staticmethod
@@ -67,14 +68,16 @@ class ClaferWriter(ModelToText):
         return 'txt'
 
     def __init__(self, path: str, source_model: FeatureModel,
-                 apply_refactorings: bool = False) -> None:
+                 apply_refactorings: bool = False, *, boolean_only: bool = False) -> None:
         self.path = path
         self.source_model = source_model
         self.apply_refactorings = apply_refactorings
+        self.boolean_only = boolean_only
         self.mapping_names: dict[str, str] = {}
 
     def transform(self) -> str:
-        reject_non_boolean_constraints(self.source_model, 'The Clafer writer')
+        note = reject_non_boolean_constraints(self.source_model, 'The Clafer writer',
+                                              self.boolean_only)
         model = prepare_model(self.source_model, 'Clafer', [mixed_decomposition],
                               [decompose_groups], self.apply_refactorings)
         secure_names = FMSecureFeaturesNames(model)
@@ -83,6 +86,8 @@ class ClaferWriter(ModelToText):
         feature_model = secure_names.transform()
         self.mapping_names = secure_names.mapping_names
         clafer_str = fm_to_clafer(feature_model)
+        if note:
+            clafer_str = f'// {note}\n{clafer_str}'
         if self.path is not None:
             with open(self.path, 'w', encoding='utf8') as file:
                 file.write(clafer_str)

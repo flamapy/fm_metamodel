@@ -57,13 +57,18 @@ class PLWriter(ModelToText):
     def get_destination_extension() -> str:
         return 'exp'
 
-    def __init__(self, path: str, source_model: FeatureModel):
+    def __init__(self, path: str, source_model: FeatureModel, *, boolean_only: bool = False):
+        """With ``boolean_only=True`` a model with arithmetic, aggregate or string constraints is
+        written without them, with a warning (the format has no comments); by default it is
+        rejected (flamapy/flamapy#5)."""
         self.path: str = path
         self.source_model: FeatureModel = source_model
+        self.boolean_only = boolean_only
         self.mapping_names: dict[str, str] = {}
 
     def transform(self) -> str:
-        reject_non_boolean_constraints(self.source_model, 'The propositional-logic format')
+        reject_non_boolean_constraints(self.source_model, 'The propositional-logic format',
+                                       self.boolean_only)
         secure_names = FMSecureFeaturesNames(self.source_model)
         secure_names.reserved_names |= PL_KEYWORDS
         feature_model = secure_names.transform()
