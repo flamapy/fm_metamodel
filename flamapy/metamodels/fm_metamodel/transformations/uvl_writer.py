@@ -1,10 +1,8 @@
-import re
 import string
-import functools
 import pathlib
-from typing import Union
+from typing import Any, Union
 
-from flamapy.core.models.ast import ASTOperation
+from flamapy.core.models.ast import AST, ASTOperation, Node
 from flamapy.core.transformations import ModelToText
 from flamapy.metamodels.fm_metamodel.models import (
     Constraint,
@@ -36,8 +34,15 @@ UVL_OPERATORS: dict[ASTOperation, str] = {ASTOperation.AND: "&",
                                           ASTOperation.LEN: 'len',
                                           ASTOperation.FLOOR: 'floor',
                                           ASTOperation.CEIL: 'ceil',
-                                          ASTOperation.XOR: ASTOperation.XOR.value  # Not soported
                                           }
+
+# Words the UVL lexer reserves; a feature or attribute with one of these names must be quoted.
+UVL_KEYWORDS = frozenset({
+    'namespace', 'imports', 'as', 'include', 'features', 'constraints', 'constraint',
+    'cardinality', 'mandatory', 'optional', 'alternative', 'or',
+    'Boolean', 'Integer', 'Real', 'String', 'Type', 'Arithmetic',
+    'sum', 'avg', 'len', 'floor', 'ceil', 'true', 'false',
+})
 
 
 class UVLWriter(ModelToText):
@@ -77,8 +82,14 @@ class UVLWriter(ModelToText):
                 file.write(serialized_model)
 
         for namespace, submodel in self.model.imports.items():
-            path = f'{"/".join(namespace.split("."))}.uvl'
-            pathlib.Path(path).parent.mkdir(parents=True, exist_ok=True)
+            # An imported model goes where the reader looks for it: under its namespace,
+            # next to the importing file. Without a path nothing is written at all.
+            path = None
+            if self.path is not None:
+                submodel_path = pathlib.Path(self.path).parent.joinpath(
+                    *namespace.split('.')).with_suffix('.uvl')
+                submodel_path.parent.mkdir(parents=True, exist_ok=True)
+                path = str(submodel_path)
             submodel_str = UVLWriter(path, submodel).transform()
             serialized_model += f'\n\n{submodel_str}'
         return serialized_model
@@ -141,16 +152,7 @@ class UVLWriter(ModelToText):
         attributes = []
         if feature.is_abstract:
             attributes.append("abstract")
-        for attribute in feature.get_attributes():
-            attribute_str = safename(attribute.name)
-            if attribute.default_value is not None:
-                if isinstance(attribute.default_value, str):
-                    attribute_str += f" '{attribute.default_value}'"
-                elif isinstance(attribute.default_value, bool):
-                    attribute_str += f" {str(attribute.default_value).lower()}"
-                else:
-                    attribute_str += f" {attribute.default_value}"
-            attributes.append(attribute_str)
+        attributes.extend(serialize_attributes(feature))
         feature_constraints_str = self.read_feature_constraints(feature)
         if feature_constraints_str:
             attributes.append(feature_constraints_str)
@@ -210,18 +212,87 @@ class UVLWriter(ModelToText):
         return result
 
     @staticmethod
-    def _substitute_operator(str_constraint: str,
-                             operator: ASTOperation,
-                             new_operator: str) -> str:
-        return re.sub(rf"\b{operator.value}\b", new_operator, str_constraint)
-
-    @staticmethod
     def serialize_constraint(ctc: Constraint) -> str:
-        str_constraint = ctc.ast.pretty_str()
-        return functools.reduce(lambda acc, op: UVLWriter._substitute_operator(acc,
-                                                                               op,
-                                                                               UVL_OPERATORS[op]),
-                                ASTOperation, str_constraint)
+        """Serialize a constraint in UVL syntax.
+
+        `AST.pretty_str` writes the operators with their UVL symbols and every term through
+        `serialize_term`, so names are quoted when UVL requires it and a feature called, e.g.,
+        `OR` is never taken for an operator.
+        """
+        return xor_as_negated_equivalence(ctc.ast).pretty_str(UVL_OPERATORS, serialize_term)
+
+
+def xor_as_negated_equivalence(ast: AST) -> AST:
+    """UVL has no XOR operator: return an AST where every A XOR B is !(A <=> B).
+
+    The constraint's own AST is not modified.
+    """
+    def rewrite(node: Node) -> Node:
+        if node is None or not node.is_op():
+            return node
+        left = rewrite(node.left) if node.left is not None else node.left
+        right = rewrite(node.right) if node.right is not None else node.right
+        if node.data == ASTOperation.XOR:
+            return Node(ASTOperation.NOT, Node(ASTOperation.EQUIVALENCE, left, right))
+        if left is node.left and right is node.right:
+            return node
+        return Node(node.data, left, right, node.node_type)
+
+    root = rewrite(ast.root)
+    return ast if root is ast.root else AST(root)
+
+
+def serialize_term(node: Node) -> str:
+    """A constant is written as it is; a feature or attribute reference is quoted if needed."""
+    term = node.data
+    if isinstance(term, bool):
+        return str(term).lower()
+    if isinstance(term, (int, float)):
+        return str(term)
+    text = str(term)
+    if len(text) > 1 and text.startswith("'") and text.endswith("'"):
+        return text  # string constant
+    return safename(text)
+
+
+class _AttributeNode:
+    """An attribute key with its value or its nested attributes (UVLReader flattens nested
+    attributes such as `Allergen {Gluten, Egg}` into `Allergen.Gluten`, `Allergen.Egg`)."""
+
+    def __init__(self) -> None:
+        self.value: Any = None
+        self.children: dict[str, '_AttributeNode'] = {}
+
+
+def serialize_attributes(feature: Feature) -> list[str]:
+    """The feature's attributes in UVL syntax, with dotted names written back as nested blocks."""
+    root = _AttributeNode()
+    for attribute in feature.get_attributes():
+        node = root
+        for part in attribute.name.split('.'):
+            node = node.children.setdefault(part, _AttributeNode())
+        node.value = attribute.default_value
+    return _serialize_attribute_nodes(root)
+
+
+def _serialize_attribute_nodes(node: _AttributeNode) -> list[str]:
+    result = []
+    for key, child in node.children.items():
+        text = safe_simple_name(key)
+        if child.children:
+            text += f' {{{", ".join(_serialize_attribute_nodes(child))}}}'
+        elif child.value is not None:
+            text += f' {_attribute_value(child.value)}'
+        result.append(text)
+    return result
+
+
+def _attribute_value(value: Any) -> str:
+    if isinstance(value, str):
+        return f"'{value}'"
+    if isinstance(value, bool):
+        return str(value).lower()
+    return str(value)
 
 
 def safename(name: str) -> str:
@@ -231,9 +302,20 @@ def safename(name: str) -> str:
 
 
 def safe_simple_name(name: str) -> str:
+    """Quote a name when it is not a valid unquoted UVL identifier.
+
+    Unquoted identifiers may only contain letters, digits and '_', must start with a letter (the
+    lexer reads a leading digit as a number and drops a leading '_') and may not be a UVL keyword.
+    """
     if name.startswith("'") and name.endswith("'"):
         return name
-    return f'"{name}"' if any(char not in safecharacters() for char in name) else name
+    needs_quotes = (
+        not name
+        or any(char not in safecharacters() for char in name)
+        or not name[0].isalpha()
+        or name in UVL_KEYWORDS
+    )
+    return f'"{name}"' if needs_quotes else name
 
 
 def safecharacters() -> str:

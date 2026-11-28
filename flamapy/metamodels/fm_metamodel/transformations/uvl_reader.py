@@ -1,15 +1,16 @@
 import os
 import logging
+import warnings
 from typing import Any, Optional, Union
 
 from antlr4 import CommonTokenStream, FileStream
 from antlr4.error.ErrorListener import ErrorListener
-from uvl.UVLCustomLexer import UVLCustomLexer
 from uvl.UVLPythonParser import UVLPythonParser
 
 from flamapy.core.exceptions import FlamaException
 from flamapy.core.transformations import TextToModel
 from flamapy.core.models.ast import AST, ASTOperation, Node, NodeType
+from flamapy.metamodels.fm_metamodel.transformations._uvl_lexer import uvl_lexer
 from flamapy.metamodels.fm_metamodel.models import (
     Constraint,
     Feature,
@@ -26,7 +27,7 @@ class CustomErrorListener(ErrorListener):
         super().__init__()
         self.errors: list[str] = []
 
-    def syntaxError(  # noqa: PLR0913
+    def syntaxError(  # noqa: PLR0913, PLR0917
         self,
         recognizer: Any,
         offendingSymbol: Any,
@@ -44,7 +45,14 @@ class UVLReader(TextToModel):
     def get_source_extension() -> str:
         return "uvl"
 
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, strict: bool = False) -> None:
+        """Read the UVL model at `path`.
+
+        A character the UVL lexer cannot tokenize (e.g. the leading `_` of `_Root_`) is skipped
+        with a warning by default, so models that earlier versions read keep reading; with
+        `strict=True` it makes the reader fail, as a syntax error of the parser always does.
+        """
+        self.strict: bool = strict
         self.path: str = os.sep.join(path.split(os.sep)[:-1])
         self.file: str = path.rsplit(os.sep, maxsplit=1)[-1]
         self.namespace: str = ""
@@ -58,17 +66,31 @@ class UVLReader(TextToModel):
     def set_parse_tree(self) -> None:
         absolute_path = os.path.abspath(os.path.join(self.path, self.file))
         input_stream = FileStream(absolute_path, encoding="utf-8")
-        lexer = UVLCustomLexer(input_stream)
+        lexer = uvl_lexer(input_stream)
 
         stream = CommonTokenStream(lexer)
         parser = UVLPythonParser(stream)
 
-        # Attach custom error listener
+        # A character the lexer cannot tokenize is reported, not silently skipped: as a
+        # warning by default (the model is read without it, as before) and as an error with
+        # strict=True. Syntax errors of the parser always make the reader fail.
+        lexer_listener = CustomErrorListener()
+        lexer.removeErrorListeners()
+        lexer.addErrorListener(lexer_listener)
         error_listener = CustomErrorListener()
         parser.removeErrorListeners()
         parser.addErrorListener(error_listener)
 
         self.parse_tree = parser.featureModel()
+
+        if lexer_listener.errors and self.strict:
+            error_listener.errors[:0] = lexer_listener.errors
+        elif lexer_listener.errors:
+            warnings.warn(
+                f"{self.file}: the UVL lexer skipped characters it cannot read, so the model "
+                f"is read without them ({'; '.join(lexer_listener.errors)}). "
+                "Use UVLReader(path, strict=True) to reject such models.",
+                UserWarning, stacklevel=3)
 
         if error_listener.errors:
             for error in error_listener.errors:
@@ -209,7 +231,7 @@ class UVLReader(TextToModel):
                                                                  value)
                 for attr in attributes_list:
                     attributes.append(attr)
-                    default_value = None
+                default_value = None  # also when the block is empty
             else:
                 default_value = value
             attribute = Attribute(name=f'{parent_attribute_name}.{key}',
@@ -512,17 +534,14 @@ class UVLReader(TextToModel):
                 # If the import is not already processed, we can process it
                 relative_path = namespace.replace('.', '/')
                 import_path = os.path.join(self.path, f'{relative_path}.uvl')
-                if os.path.exists(import_path):
-                    imported_model = UVLReader(import_path).transform()
-                    self.imports[namespace] = imported_model
-                    if alias:
-                        self.import_root[alias] = namespace
-                    else:
-                        self.import_root[namespace] = namespace
-                else:
+                if not os.path.exists(import_path):
                     logging.warning(
                         "Import %s not found in path %s", namespace, self.path
                     )
+                    continue
+                self.imports[namespace] = UVLReader(import_path, strict=self.strict).transform()
+            # The same model may be imported under several aliases: each one resolves to it.
+            self.import_root[alias or namespace] = namespace
 
     def transform(self) -> FeatureModel:
         self.set_parse_tree()
@@ -557,7 +576,12 @@ class UVLReader(TextToModel):
             )
 
         # Find ParseTree node of root feature
-        root_feature_ast = self.parse_tree.features().feature()
+        features_node = self.parse_tree.features()
+        if features_node is None or features_node.feature() is None:
+            raise FlamaException(
+                "The UVL model has no 'features' section: a feature model needs a root feature."
+            )
+        root_feature_ast = features_node.feature()
         # Get the root and process it
         feature_text = root_feature_ast.reference().getText().replace('"', '')
         feature = Feature(feature_text, [])

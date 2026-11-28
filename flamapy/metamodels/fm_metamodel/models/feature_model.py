@@ -48,7 +48,20 @@ class Relation:
         )
 
     def is_group(self) -> bool:
-        return len(self.children) > 1
+        """Whether the relation is a group: several children, or a single child under a
+        cardinality other than mandatory [1..1] and optional [0..1], such as [0..0] or [1..2]."""
+        return len(self.children) > 1 or (
+            len(self.children) == 1 and not self.is_mandatory() and not self.is_optional()
+        )
+
+    def requires_all_children(self) -> bool:
+        """Whether selecting the parent selects every child: a mandatory relation, or a group
+        whose minimum is its number of children, such as [2..2] over two children or [1..2]
+        over one. False for an impossible cardinality, whose parent cannot be selected."""
+        n_children = len(self.children)
+        return n_children > 0 and self.card_min == n_children and (
+            self.card_max < 0 or self.card_max >= n_children
+        )
 
     def __str__(self) -> str:
         parent_name = self.parent.name if self.parent else ""
@@ -118,7 +131,7 @@ class Cardinality:
 @total_ordering
 class Feature(VariabilityElement):
 
-    def __init__(  # noqa: PLR0913
+    def __init__(  # noqa: PLR0913, PLR0917
         self,
         name: str,
         relations: Optional[list["Relation"]] = None,
@@ -398,6 +411,23 @@ class FeatureModel(VariabilityModel):
         self.ctcs = [] if constraints is None else constraints
         self.imports: dict[str, FeatureModel] = {}  # namespace -> FeatureModel
         self.alias_namespace: dict[str, str] = {}  # alias -> namespace
+        self._canonical_hash: Optional[str] = None
+
+    def canonical_hash(self) -> Optional[str]:
+        """sha256 of the model's canonical UVL serialization, memoized.
+
+        Mutating the model does not invalidate the memo — hash before editing, or build a
+        fresh FeatureModel. (UVLWriter is imported lazily: transformations import models.)
+        """
+        if self._canonical_hash is None:
+            import hashlib  # noqa: PLC0415
+            # Lazy: transformations import models, so this import cannot be top-level.
+            from flamapy.metamodels.fm_metamodel.transformations.uvl_writer import (  # noqa: PLC0415  pylint: disable=import-outside-toplevel,cyclic-import
+                UVLWriter,
+            )
+            uvl = UVLWriter(path=None, source_model=self).transform()  # type: ignore[arg-type]
+            self._canonical_hash = hashlib.sha256(uvl.encode('utf-8')).hexdigest()
+        return self._canonical_hash
 
     def get_relations(self, feature: Optional["Feature"] = None) -> list["Relation"]:
         if self.root is None or self.root.is_empty():

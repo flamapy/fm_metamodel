@@ -18,6 +18,10 @@ class FMCoreFeatures(CoreFeatures):
         false-optional features (e.g., for 'requires' constraints).
     """
 
+    # Reads the tree only, so the result can miss core features that cross-tree constraints
+    # force: reported in the OperationResult provenance envelope.
+    exact = False
+
     def __init__(self) -> None:
         self.result: list[Feature] = []
 
@@ -43,7 +47,8 @@ def get_core_features(feature_model: FeatureModel) -> list[Feature]:
     while features:
         feature = features.pop()
         for relation in feature.get_relations():
-            if relation.is_mandatory():
+            # mandatory children, and those of a group that needs all of them ([n..n])
+            if relation.requires_all_children():
                 core_features.extend(relation.children)
                 features.extend(relation.children)
 

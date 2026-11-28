@@ -1,5 +1,4 @@
 import json
-import string
 from enum import Enum
 from typing import Any, Dict, List
 
@@ -10,6 +9,9 @@ from flamapy.metamodels.fm_metamodel.models import (
     Feature,
     FeatureModel,
     Attribute
+)
+from flamapy.metamodels.fm_metamodel.transformations.constraint_support import (
+    reject_non_boolean_constraints,
 )
 
 
@@ -24,16 +26,27 @@ class JSONFeatureType(Enum):
 
 
 class JSONWriter(ModelToText):
+    """Write a feature model in flamapy's JSON format.
+
+    Names are written as they are (JSON needs no escaping). Only logical constraints are
+    written; arithmetic constraints are omitted, as in the other non-UVL writers.
+    """
 
     @staticmethod
     def get_destination_extension() -> str:
         return 'json'
 
-    def __init__(self, path: str, source_model: FeatureModel):
+    def __init__(self, path: str, source_model: FeatureModel, *, boolean_only: bool = False):
+        """With ``boolean_only=True`` a model with arithmetic, aggregate or string constraints is
+        written without them, with a warning (JSON has no comments); by default it is rejected
+        (flamapy/flamapy#5)."""
         self.path = path
         self.source_model = source_model
+        self.boolean_only = boolean_only
 
     def transform(self) -> str:
+        reject_non_boolean_constraints(self.source_model, 'The JSON serialisation',
+                                       self.boolean_only)
         json_object = to_json(self.source_model)
         if self.path is not None:
             with open(self.path, 'w', encoding='utf8') as file:
@@ -44,13 +57,14 @@ class JSONWriter(ModelToText):
 def to_json(feature_model: FeatureModel) -> Dict[str, Any]:
     result: Dict[str, Any] = {}
     result['features'] = get_tree_info(feature_model.root)
-    result['constraints'] = get_constraints_info(feature_model.get_constraints())
+    # Only logical constraints: JSONReader cannot read arithmetic ones back.
+    result['constraints'] = get_constraints_info(feature_model.get_logical_constraints())
     return result
 
 
 def get_tree_info(feature: Feature) -> Dict[str, Any]:
     feature_info: Dict[str, Any] = {}
-    feature_info['name'] = safename(feature.name)
+    feature_info['name'] = feature.name
     feature_info['abstract'] = str(feature.is_abstract)
 
     relations: List[Dict[str, Any]] = []
@@ -91,7 +105,7 @@ def get_attributes_info(attributes: List[Attribute]) -> List[Dict[str, Any]]:
     attributes_info: List[Dict[str, Any]] = []
     for attribute in attributes:
         attr_info: Dict[str, Any] = {}
-        attr_info['name'] = safename(attribute.name)
+        attr_info['name'] = attribute.name
         if attribute.default_value is not None:
             attr_info['value'] = attribute.default_value
         attributes_info.append(attr_info)
@@ -113,7 +127,7 @@ def get_ctc_info(ast_node: Node) -> Dict[str, Any]:
     ctc_info: Dict[str, Any] = {}
     if ast_node.is_term():
         ctc_info['type'] = JSONFeatureType.FEATURE.value
-        ctc_info['operands'] = [safename(str(ast_node.data))]
+        ctc_info['operands'] = [str(ast_node.data)]
     else:
         ctc_info['type'] = ast_node.data.value
         operands: List[Dict[str, Any]] = []
@@ -124,11 +138,3 @@ def get_ctc_info(ast_node: Node) -> Dict[str, Any]:
             operands.append(right)
         ctc_info['operands'] = operands
     return ctc_info
-
-
-def safename(name: str) -> str:
-    return f'"{name}"' if any(char not in safecharacters() for char in name) else name
-
-
-def safecharacters() -> str:
-    return string.ascii_letters + string.digits + '_'

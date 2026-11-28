@@ -6,6 +6,10 @@ from flamapy.metamodels.fm_metamodel.models import (
     Feature,
     Constraint
 )
+from flamapy.metamodels.fm_metamodel.transformations.constraint_support import (
+    reject_non_boolean_constraints,
+    xml_comment,
+)
 
 TAB = '\t'
 
@@ -16,12 +20,21 @@ class SPLOTWriter(ModelToText):
     def get_destination_extension() -> str:
         return 'sxfm'
 
-    def __init__(self, path: str, source_model: FeatureModel) -> None:
+    def __init__(self, path: str, source_model: FeatureModel, *,
+                 boolean_only: bool = False) -> None:
+        """With ``boolean_only=True`` a model with arithmetic, aggregate or string constraints is
+        written without them, with a warning and a note in the file; by default it is rejected
+        (flamapy/flamapy#5)."""
         self.path = path
         self.source_model = source_model
+        self.boolean_only = boolean_only
 
     def transform(self) -> str:
+        note = reject_non_boolean_constraints(self.source_model, 'SPLOT', self.boolean_only)
         splot_str = fm_to_splot(self.source_model)
+        if note:
+            header, rest = splot_str.split('\n', 1)
+            splot_str = f'{header}\n<!-- {xml_comment(note)} -->\n{rest}'
         if self.path is not None:
             with open(self.path, 'w', encoding='utf8') as file:
                 file.write(splot_str)
@@ -56,8 +69,9 @@ def add_features(feature: Feature, n_tabs: int) -> list[str]:
             child = relation.children[0]
             lines.append(indentation + f':m {safename(child.name)} ({safename(child.name)})')
             lines.extend(add_features(child, n_tabs + 1))
-        elif relation.is_alternative() or relation.is_or():
-            lines.append(indentation + f':g [{relation.card_min},{relation.card_max}]')
+        elif relation.is_group():  # or, alternative, mutex and any other [m,n]
+            card_max = '*' if relation.card_max == -1 else relation.card_max
+            lines.append(indentation + f':g [{relation.card_min},{card_max}]')
             for child in relation.children:
                 lines.append(
                     indentation + TAB + f': {safename(child.name)} ({safename(child.name)})'

@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "flamapy-fm"
-version = "2.6.0"
+version = "2.9.0"
 description = "flamapy-fm is a plugin to Flamapy module"
 readme = "README.md"
 license = "GPL-3.0-or-later"
 authors = [{ name = "Flamapy", email = "flamapy@us.es" }]
 requires-python = ">=3.11"
 dependencies = [
-    "flamapy-fw~=2.6.0",
+    "flamapy-fw~=2.9.0",
     "uvlparser~=2.5.0",
     "afmparser~=1.0.3",
 ]
@@ -25,6 +25,17 @@ dev = [
     "coverage",
     "antlr4-tools",
 ]
+
+# The writer/reader round-trip tests check the models through the SAT plugin and the
+# group refactorings through the BDD plugin.
+test = [
+    "pytest",
+    "flamapy-sat~=2.9.0",
+    "flamapy-bdd~=2.9.0",
+]
+
+[project.entry-points."flamapy.plugins"]
+fm = "flamapy.metamodels.fm_metamodel"
 
 [project.urls]
 Homepage = "https://github.com/flamapy/fm_metamodel"
