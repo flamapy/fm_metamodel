@@ -1,6 +1,8 @@
 import copy
+from collections import Counter
 from typing import cast
 
+from flamapy.core.exceptions import FlamaException
 from flamapy.core.transformations import ModelToModel
 from flamapy.core.models import VariabilityModel, AST
 from flamapy.core.models.ast import ASTOperation, Node
@@ -37,43 +39,108 @@ class FlatFM(ModelToModel):
         if not self._maintain_namespaces:
             for ctc in new_feature_model.ctcs:
                 remove_namespace_constraint(ctc.ast, new_feature_model)
+        # A model imported once but referenced under several parents gives one instance per
+        # reference; their names are qualified with the parent's name ('Three.S.Spirits',
+        # 'Two.S.Spirits') so that the instances are independent (flamapy/fm_metamodel#110).
+        repeated = _repeated_references(new_feature_model.root)
+        if self._maintain_namespaces:
+            _reject_ambiguous_references(new_feature_model, repeated)
+        used_namespaces: set[str] = set()
         features = [new_feature_model.root]
         while features:
             feature = features.pop()
             if feature.reference is not None:
-                # Every reference gets its own copy of the imported model: the same model may
-                # be referenced more than once (under one alias or several), and each
-                # reference is a separate subtree with its own namespace.
-                imported_fm = copy.deepcopy(imported_models[id(feature.reference)])
-                imported_models.update(get_imported_models_by_root(imported_fm))
-                feature.reference = imported_fm.root
-                # Copy the feature's attributes and relations from the referenced feature
-                feature.relations = feature.reference.relations
-                for relation in feature.relations:
-                    relation.parent = feature
-                    for child in relation.children:
-                        child.parent = feature
-                feature.attributes.extend(feature.reference.attributes)
-                # Process attribute constraints
-                # (they are also in the imported model's ctcs, which are processed below)
-                feature.constraints_attributes.extend(feature.reference.constraints_attributes)
-                if not self._maintain_namespaces:
-                    feature.name = feature.reference.name
-                    for ctc in imported_fm.ctcs:
-                        remove_namespace_constraint(ctc.ast, imported_fm)
-                else:
-                    namespace = '.'.join(feature.name.split('.')[:-1])
-                    put_namespace_to_features(feature.reference, namespace)
-                    for ctc in imported_fm.ctcs:
-                        put_namespace_to_constraint(ctc.ast, namespace)
-                # Add the constraints of the imported model (nested imports are reached when
-                # their referencing features are visited)
-                new_feature_model.ctcs.extend(imported_fm.ctcs)
-                feature.reference = None  # Clear reference after copying
+                self._expand_reference(feature, new_feature_model, imported_models,
+                                       repeated, used_namespaces)
+                # The copy's own references are now namespaced per instance; count them so
+                # that one referenced twice inside it is told apart too.
+                repeated |= _repeated_references(feature)
             features.extend(feature.get_children())
         new_feature_model.imports = {}  # Clear imports as they are not needed in the flat model
         new_feature_model.alias_namespace = {}  # Clear alias namespace as it is not needed in
         return new_feature_model
+
+    def _expand_reference(self,
+                          feature: Feature, new_feature_model: FeatureModel,
+                          imported_models: dict[int, FeatureModel], repeated: set[str],
+                          used_namespaces: set[str]) -> None:
+        """Replace a feature that references an imported model by a copy of that model."""
+        # Every reference gets its own copy of the imported model: the same model may
+        # be referenced more than once (under one alias or several), and each
+        # reference is a separate subtree with its own namespace.
+        imported_fm = copy.deepcopy(imported_models[id(feature.reference)])
+        imported_models.update(get_imported_models_by_root(imported_fm))
+        reference = imported_fm.root
+        # Copy the feature's attributes and relations from the referenced feature
+        feature.relations = reference.relations
+        for relation in feature.relations:
+            relation.parent = feature
+            for child in relation.children:
+                child.parent = feature
+        feature.attributes.extend(reference.attributes)
+        # Process attribute constraints
+        # (they are also in the imported model's ctcs, which are processed below)
+        feature.constraints_attributes.extend(reference.constraints_attributes)
+        if not self._maintain_namespaces:
+            feature.name = reference.name
+            for ctc in imported_fm.ctcs:
+                remove_namespace_constraint(ctc.ast, imported_fm)
+        else:
+            namespace = '.'.join(feature.name.split('.')[:-1])
+            if feature.name in repeated:
+                namespace = _instance_namespace(feature, namespace, used_namespaces)
+                feature.name = f'{namespace}.{feature.name.split(".")[-1]}'
+            put_namespace_to_features(reference, namespace)
+            for ctc in imported_fm.ctcs:
+                put_namespace_to_constraint(ctc.ast, namespace)
+        # Add the constraints of the imported model (nested imports are reached when
+        # their referencing features are visited)
+        new_feature_model.ctcs.extend(imported_fm.ctcs)
+        feature.reference = None  # Clear reference after copying
+
+
+def _repeated_references(root: Feature) -> set[str]:
+    """Names of the features under `root` that reference an imported model, and that more than
+    one feature shares (several references to the same import)."""
+    counts = Counter(f.name for f in _all_features(root) if f.reference is not None)
+    return {name for name, count in counts.items() if count > 1}
+
+
+def _all_features(root: Feature) -> list[Feature]:
+    features, stack = [], [root]
+    while stack:
+        feature = stack.pop()
+        features.append(feature)
+        stack.extend(feature.get_children())
+    return features
+
+
+def _instance_namespace(feature: Feature, namespace: str, used: set[str]) -> str:
+    """A namespace for one of several references to the same imported model: the import
+    namespace qualified with the name of the referencing feature's parent, and numbered if
+    two references share the parent as well."""
+    parent = feature.get_parent()
+    base = f'{parent.name}.{namespace}' if parent is not None else namespace
+    candidate, index = base, 2
+    while candidate in used:
+        candidate, index = f'{base}{index}', index + 1
+    used.add(candidate)
+    return candidate
+
+
+def _reject_ambiguous_references(feature_model: FeatureModel, repeated: set[str]) -> None:
+    """A constraint of the importing model that names a feature of a model referenced more
+    than once cannot tell which instance it means; say so instead of guessing."""
+    namespaces = {'.'.join(name.split('.')[:-1]) for name in repeated}
+    for ctc in feature_model.ctcs:
+        for node in get_feature_terms(ctc.ast):
+            namespace = '.'.join(str(node.data).split('.')[:-1])
+            if namespace in namespaces:
+                raise FlamaException(
+                    f'The constraint {ctc.name} refers to {node.data}, but the model imported '
+                    f'as {namespace} is referenced more than once, so it has one instance per '
+                    'reference and the constraint does not say which one it means. Import the '
+                    'model under a separate alias for each reference to tell them apart.')
 
 
 def put_namespace_to_features(root: Feature, namespace: str) -> None:

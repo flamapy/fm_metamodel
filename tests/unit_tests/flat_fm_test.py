@@ -6,6 +6,8 @@ their parent, so renaming the features afterwards left stale names behind
 """
 import pytest
 
+from flamapy.core.exceptions import FlamaException
+
 from flamapy.metamodels.fm_metamodel.transformations import FMSecureFeaturesNames, UVLReader
 from flamapy.metamodels.fm_metamodel.transformations.flat_fm import FlatFM
 
@@ -123,9 +125,31 @@ def test_flat_fm_expands_every_alias_of_the_same_model(tmp_path) -> None:
                                     'T.Spirits', 'T.Gin', 'T.Rum'])
 
 
-def test_flat_fm_copies_a_model_referenced_twice(tmp_path) -> None:
+def test_flat_fm_gives_each_reference_of_a_model_its_own_instance(tmp_path) -> None:
     # Regression (flamapy/fm_metamodel#110): the two references shared one subtree, which
-    # was namespaced twice ('S.S.Gin') and re-parented to the last reference.
+    # was namespaced twice ('S.S.Gin'); then both copies kept the names 'S.Spirits', 'S.Gin'
+    # and 'S.Rum', so they were one instance for the backends. Each reference now gets its
+    # own instance, qualified with the name of its parent.
     names = _flat_names(tmp_path, TWO_PARENTS.format(
         imports='    Spirits as S\n', first='S', second='S'))
-    assert sorted(names) == sorted(['Mix', 'Three', 'Two'] + ['S.Spirits', 'S.Gin', 'S.Rum'] * 2)
+    assert sorted(names) == sorted(['Mix', 'Three', 'Two',
+                                    'Three.S.Spirits', 'Three.S.Gin', 'Three.S.Rum',
+                                    'Two.S.Spirits', 'Two.S.Gin', 'Two.S.Rum'])
+
+
+def test_flat_fm_rejects_a_constraint_that_cannot_tell_the_instances_apart(tmp_path) -> None:
+    main = TWO_PARENTS.format(imports='    Spirits as S\n', first='S', second='S') + \
+        'constraints\n    Three => S.Gin\n'
+    (tmp_path / 'Spirits.uvl').write_text(SPIRITS)
+    (tmp_path / 'Mix.uvl').write_text(main)
+    with pytest.raises(FlamaException, match='referenced more than once'):
+        FlatFM(UVLReader(str(tmp_path / 'Mix.uvl')).transform()).transform()
+
+
+def test_flat_fm_keeps_constraints_over_a_model_referenced_once(tmp_path) -> None:
+    main = TWO_PARENTS.format(imports='    Spirits as S\n    Spirits as T\n',
+                              first='S', second='T') + 'constraints\n    Three => S.Gin\n'
+    (tmp_path / 'Spirits.uvl').write_text(SPIRITS)
+    (tmp_path / 'Mix.uvl').write_text(main)
+    fm = FlatFM(UVLReader(str(tmp_path / 'Mix.uvl')).transform()).transform()
+    assert any('S.Gin' in str(ctc.ast) for ctc in fm.get_constraints())
