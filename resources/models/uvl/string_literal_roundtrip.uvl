@@ -1,0 +1,11 @@
+// String literals in constraints must be written back with their quotes: UVLWriter wrote
+// `a == x` and `b => (a != y.z)`, references to features x and y.z instead of Strings.
+features
+    r
+        optional
+            String a
+            b {v 'p.q'}
+
+constraints
+    a == 'x'
+    b => a != 'y.z'

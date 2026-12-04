@@ -1,0 +1,22 @@
+// String literals whose text would be a feature, a keyword, a number or a boolean unquoted,
+// or that contain characters a UVL identifier cannot (spaces, dots, double quotes, '\').
+features
+    Root
+        optional
+            String name
+            String label
+            String path
+            Integer size
+            Real ratio
+            flag
+
+constraints
+    name == 'flag'
+    name != 'or'
+    name != '42'
+    name != 'true'
+    label == 'say "hi" please'
+    label != 'has.dots and spaces'
+    path != 'C:\temp'
+    flag => name == 'a.b'
+    size > 2 & ratio < 1.5

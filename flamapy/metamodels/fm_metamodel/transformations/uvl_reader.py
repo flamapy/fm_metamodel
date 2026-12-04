@@ -423,7 +423,9 @@ class UVLReader(TextToModel):
         if isinstance(ctx, UVLPythonParser.IntegerLiteralExpressionContext):
             return Node(int(ctx.getText()), node_type=NodeType.LITERAL)
         if isinstance(ctx, UVLPythonParser.StringLiteralExpressionContext):
-            return Node(ctx.getText().replace('"', '').replace("'", ''), node_type=NodeType.LITERAL)
+            # The STRING token is the content between single quotes, which it cannot contain:
+            # strip the delimiters only, so quote characters inside the content are kept.
+            return Node(ctx.getText()[1:-1], node_type=NodeType.LITERAL)
         if isinstance(ctx, UVLPythonParser.LiteralExpressionContext):
             return Node(ctx.getText().replace('"', '').replace("'", ''), node_type=NodeType.FEATURE)
         if isinstance(ctx, UVLPythonParser.BracketExpressionContext):

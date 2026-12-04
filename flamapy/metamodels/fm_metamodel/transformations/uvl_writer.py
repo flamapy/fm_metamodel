@@ -2,7 +2,8 @@ import string
 import pathlib
 from typing import Any, Union
 
-from flamapy.core.models.ast import AST, ASTOperation, Node
+from flamapy.core.exceptions import FlamaException
+from flamapy.core.models.ast import AST, ASTOperation, Node, NodeType
 from flamapy.core.transformations import ModelToText
 from flamapy.metamodels.fm_metamodel.models import (
     Constraint,
@@ -243,7 +244,11 @@ def xor_as_negated_equivalence(ast: AST) -> AST:
 
 
 def serialize_term(node: Node) -> str:
-    """A constant is written as it is; a feature or attribute reference is quoted if needed."""
+    """A constant is written as it is; a feature or attribute reference is quoted if needed.
+
+    A string marked as a literal (`NodeType.LITERAL`, as UVLReader reads `'x'`) is written
+    between single quotes, so it is not read back as a feature reference.
+    """
     term = node.data
     if isinstance(term, bool):
         return str(term).lower()
@@ -251,8 +256,24 @@ def serialize_term(node: Node) -> str:
         return str(term)
     text = str(term)
     if len(text) > 1 and text.startswith("'") and text.endswith("'"):
-        return text  # string constant
+        return text  # string constant written with its quotes
+    if node.node_type == NodeType.LITERAL:
+        return string_literal(text)
     return safename(text)
+
+
+def string_literal(text: str) -> str:
+    """`text` as a UVL String literal.
+
+    The UVL STRING token is `'` + one or more characters other than `'`, CR and LF + `'`, with
+    no escape sequence, so a string that is empty or contains one of those characters has no
+    UVL representation.
+    """
+    if not text or any(char in text for char in "'\r\n"):
+        raise FlamaException(
+            f'The string {text!r} cannot be written as a UVL String literal: UVL strings '
+            'cannot be empty or contain single quotes or line breaks.')
+    return f"'{text}'"
 
 
 class _AttributeNode:
