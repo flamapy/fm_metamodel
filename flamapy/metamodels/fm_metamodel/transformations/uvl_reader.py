@@ -343,6 +343,9 @@ class UVLReader(TextToModel):
         }
 
         ctx_type = type(ctx)
+        if ctx_type in (UVLPythonParser.AndConstraintContext,
+                        UVLPythonParser.OrConstraintContext):
+            return self._associative_ctc(ctx, binary_ops[ctx_type])
         if ctx_type in binary_ops:
             return self._binary_ctc(ctx, binary_ops[ctx_type])
 
@@ -364,6 +367,33 @@ class UVLReader(TextToModel):
         """Helper for binary operators"""
         return Node(op, self.process_constraints(ctx.constraint(0)),
                         self.process_constraints(ctx.constraint(1)))
+
+    def _associative_ctc(self, ctx: Any, op: ASTOperation) -> Node:
+        """A chain `a | b | c | ...` (or `&`) as a balanced tree of binary `op` nodes.
+
+        The parse tree of a chain of n operands is n levels deep, so walking it with one call
+        per operand fails with a RecursionError for long formulas. The operands are collected
+        with an explicit stack (a parenthesized operand stays one operand) and combined in
+        pairs, so the AST is about log2(n) levels deep. Up to three operands this is the
+        left-nested tree that the parse tree has.
+        """
+        chain_type = type(ctx)
+        operands: list[Node] = []
+        stack = [ctx]
+        while stack:
+            current = stack.pop()
+            if isinstance(current, chain_type):
+                stack.append(current.constraint(1))
+                stack.append(current.constraint(0))
+            else:
+                operands.append(self.process_constraints(current))
+        while len(operands) > 1:
+            paired = [Node(op, operands[i], operands[i + 1])
+                      for i in range(0, len(operands) - 1, 2)]
+            if len(operands) % 2 == 1:
+                paired.append(operands[-1])
+            operands = paired
+        return operands[0]
 
     def process_equation(self, ctx: UVLPythonParser.EquationContext) -> Node:
         # Operators map
