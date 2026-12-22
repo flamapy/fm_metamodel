@@ -11,6 +11,12 @@ from .feature_model import (
     AttributeType
 )
 from .clause_set import DEFAULT_CNF_METHOD, ClauseSet
+from .malformations import (
+    DeclaredNames,
+    describe_malformations,
+    find_malformations,
+    malformed_model_error,
+)
 
 __all__ = [
     'DEFAULT_CNF_METHOD',
@@ -19,10 +25,14 @@ __all__ = [
     'Cardinality',
     'ClauseSet',
     'Constraint',
+    'DeclaredNames',
     'Domain',
     'Feature',
     'FeatureModel',
     'FeatureType',
     'Range',
-    'Relation'
+    'Relation',
+    'describe_malformations',
+    'find_malformations',
+    'malformed_model_error'
 ]

@@ -1,6 +1,7 @@
 import os
 import logging
 import warnings
+from collections import defaultdict
 from typing import Any, Optional, Union
 
 from antlr4 import CommonTokenStream, FileStream
@@ -18,8 +19,16 @@ from flamapy.metamodels.fm_metamodel.models import (
     Relation,
     Attribute,
     Cardinality,
-    FeatureType
+    FeatureType,
+    DeclaredNames,
+    malformed_model_error,
 )
+from flamapy.metamodels.fm_metamodel.models.malformations import (
+    at_lines,
+    times,
+    undeclared_problem,
+)
+from flamapy.metamodels.fm_metamodel.transformations.flat_fm import FlatFM
 
 
 MAX_SHOWN_ERRORS = 5  # syntax errors included in the exception; all of them are logged
@@ -48,15 +57,32 @@ class UVLReader(TextToModel):
     def get_source_extension() -> str:
         return "uvl"
 
-    def __init__(self, path: str, strict: bool = False,
+    def __init__(self, path: str, strict: Optional[bool] = None, *,
+                 allow_malformed_model: bool = False,
                  _importing: tuple[str, ...] = ()) -> None:
         """Read the UVL model at `path`.
 
+        A malformed model raises a MalformedModelError: one that repeats a feature, or an
+        attribute in a feature, has a constraint on something that is not declared, or imports
+        a model that is not there. With `allow_malformed_model=True` it is read anyway and the
+        problems are listed in the `malformations` of the feature model. A syntax error always
+        makes the reader fail.
+
         A character the UVL lexer cannot tokenize (e.g. the leading `_` of `_Root_`) is skipped
-        with a warning by default, so models that earlier versions read keep reading; with
-        `strict=True` it makes the reader fail, as a syntax error of the parser always does.
+        with a warning. `strict=True`, which turns that warning into an error, is deprecated.
         """
-        self.strict: bool = strict
+        if strict is not None:
+            warnings.warn(
+                "UVLReader(strict=...) is deprecated: turn the warning about skipped "
+                "characters into an error with the warnings module instead.",
+                DeprecationWarning, stacklevel=2)
+        self.strict: bool = bool(strict)
+        self.allow_malformed_model = allow_malformed_model
+        self.malformations: list[str] = []  # complete once the model is read
+        self._problems: list[str] = []  # those of this file, not of its imports
+        self._missing_imports: list[str] = []  # the prefixes of the names they would declare
+        self._feature_lines: dict[str, list[int]] = defaultdict(list)
+        self._constraint_lines: dict[int, int] = {}  # id of the constraint -> line
         # The files being read that led to this one through their imports.
         self._importing = (*_importing, os.path.abspath(path))
         self.path: str = os.sep.join(path.split(os.sep)[:-1])
@@ -95,7 +121,7 @@ class UVLReader(TextToModel):
             warnings.warn(
                 f"{self.file}: the UVL lexer skipped characters it cannot read, so the model "
                 f"is read without them ({'; '.join(lexer_listener.errors)}). "
-                "Use UVLReader(path, strict=True) to reject such models.",
+                "Rename them to keep their names.",
                 UserWarning, stacklevel=3)
 
         if error_listener.errors:
@@ -112,6 +138,7 @@ class UVLReader(TextToModel):
     ) -> dict[Optional[Any], Optional[Any]]:
         attributes_list = attributes_node.attribute()
         attributes_dict = {}
+        lines: dict[str, list[int]] = defaultdict(list)
 
         for attribute_context in attributes_list:
             # First, check which kind of attribute we're dealing with
@@ -123,6 +150,7 @@ class UVLReader(TextToModel):
 
             if value_attribute:
                 key = value_attribute.key().getText().replace('"', '')
+                lines[key].append(value_attribute.start.line)
                 if value_attribute.value():
                     value = self.process_value(feature, value_attribute.value())
                 else:
@@ -137,6 +165,10 @@ class UVLReader(TextToModel):
 
                 # Raise the ValueError with the cleaned text
                 raise ValueError(f"Unknown attribute type for: {cleaned_text}")
+        self._problems += [
+            f"attribute '{key}' of feature '{feature.name}' is declared "
+            f"{times(len(where))}{at_lines(where)}"
+            for key, where in lines.items() if len(where) > 1]
         return attributes_dict
 
     def process_value(self, feature: Feature, value_context: UVLPythonParser.ValueContext) -> Any:
@@ -163,6 +195,7 @@ class UVLReader(TextToModel):
             node = self.process_constraints(cac.constraint())
             ctc = Constraint(name=f'Constraint {self.constraint_counter}',
                              ast=AST(node))
+            self._constraint_lines[id(ctc)] = cac.start.line
             self.constraints_attributes[feature].append(ctc)
             self.constraint_counter += 1
         elif isinstance(cac, UVLPythonParser.ListConstraintAttributeContext):
@@ -170,6 +203,7 @@ class UVLReader(TextToModel):
                 node = self.process_constraints(constraint_attribute)
                 ctc = Constraint(name=f'Constraint {self.constraint_counter}',
                                  ast=AST(node))
+                self._constraint_lines[id(ctc)] = constraint_attribute.start.line
                 self.constraints_attributes[feature].append(ctc)
                 self.constraint_counter += 1
         else:
@@ -300,6 +334,7 @@ class UVLReader(TextToModel):
         self, feature: Feature, feature_node: UVLPythonParser.FeatureContext
     ) -> Feature:
         self._process_imported_feature(feature)
+        self._feature_lines[feature.name].append(feature_node.start.line)
 
         self._check_feature_cardinality(feature, feature_node)
         self._check_feature_type(feature, feature_node)
@@ -577,16 +612,19 @@ class UVLReader(TextToModel):
                 relative_path = namespace.replace('.', '/')
                 import_path = os.path.join(self.path, f'{relative_path}.uvl')
                 if not os.path.exists(import_path):
-                    logging.warning(
-                        "Import %s not found in path %s", namespace, self.path
-                    )
+                    self._problems.append(
+                        f"the imported model '{namespace}' was not found")
+                    self._missing_imports.append(f'{alias or namespace}.')
                     continue
                 if os.path.abspath(import_path) in self._importing:
                     chain = [os.path.basename(file) for file in
                              (*self._importing, os.path.abspath(import_path))]
                     raise ParsingException(f"Circular import: {' -> '.join(chain)}")
-                self.imports[namespace] = UVLReader(
-                    import_path, strict=self.strict, _importing=self._importing).transform()
+                reader = UVLReader(import_path, _importing=self._importing,
+                                   allow_malformed_model=self.allow_malformed_model)
+                reader.strict = self.strict
+                self.imports[namespace] = reader.transform()
+                self.malformations += reader.malformations
             # The same model may be imported under several aliases: each one resolves to it.
             self.import_root[alias or namespace] = namespace
 
@@ -645,11 +683,44 @@ class UVLReader(TextToModel):
             contraint_counter = len(feature_model.ctcs)
             for constraint_line in self.parse_tree.constraints().constraintLine():
                 node = self.process_constraints(constraint_line.constraint())
-                feature_model.ctcs.append(
-                    Constraint(
-                        name="Constraint " + str(contraint_counter), ast=AST(node)
-                    )
-                )
+                ctc = Constraint(name="Constraint " + str(contraint_counter), ast=AST(node))
+                self._constraint_lines[id(ctc)] = constraint_line.start.line
+                feature_model.ctcs.append(ctc)
                 contraint_counter = contraint_counter + 1
+        self._check_well_formed(feature_model)
         self.model = feature_model
         return self.model
+
+    def _check_well_formed(self, feature_model: FeatureModel) -> None:
+        """Complete the list of malformations; raise unless they are allowed."""
+        # An imported model may be referenced several times: FlatFM tells the instances apart.
+        repeated = [f"feature '{name}' is declared {times(len(lines))}{at_lines(lines)}"
+                    for name, lines in self._feature_lines.items()
+                    if len(lines) > 1 and not self._is_imported(name)]
+        undeclared = self._undeclared_names(feature_model)
+        # With imports, say which file each problem is in.
+        prefix = f'{self.file}: ' if len(self._importing) > 1 else ''
+        self.malformations += [prefix + problem for problem in [
+            *self._problems, *repeated, *(undeclared_problem(name, len(lines), sorted(set(lines)))
+                         for name, lines in undeclared.items())]]
+        feature_model.malformations = self.malformations
+        if self.malformations and not self.allow_malformed_model:
+            raise malformed_model_error(self.malformations)
+
+    def _is_imported(self, name: str) -> bool:
+        return name.rpartition('.')[0] in self.import_root
+
+    def _undeclared_names(self, feature_model: FeatureModel) -> dict[str, list[int]]:
+        """The names that constraints use and nothing declares, with the lines using them."""
+        declared = DeclaredNames(feature_model)
+        if feature_model.imports:
+            try:
+                declared = DeclaredNames(FlatFM(feature_model).transform())
+            except FlamaException:
+                return {}  # it says why when the model is flattened to be analysed
+        undeclared: dict[str, list[int]] = defaultdict(list)
+        for ctc in feature_model.ctcs:
+            for name in declared.undeclared(ctc):
+                if not name.startswith(tuple(self._missing_imports)):
+                    undeclared[name].append(self._constraint_lines[id(ctc)])
+        return undeclared

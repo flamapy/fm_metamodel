@@ -412,6 +412,9 @@ class FeatureModel(VariabilityModel):
         self.imports: dict[str, FeatureModel] = {}  # namespace -> FeatureModel
         self.alias_namespace: dict[str, str] = {}  # alias -> namespace
         self._canonical_hash: Optional[str] = None
+        # What a reader found malformed and was told to accept (see models/malformations.py);
+        # None when the reader does not check it.
+        self.malformations: Optional[list[str]] = None
 
     def canonical_hash(self) -> Optional[str]:
         """sha256 of the model's canonical UVL serialization, memoized.
@@ -491,7 +494,25 @@ class FeatureModel(VariabilityModel):
         return next((f for f in self.get_features() if f.name == feature_name), None)
 
     def get_logical_constraints(self) -> list["Constraint"]:
-        return [c for c in self.get_constraints() if c.is_logical_constraint()]
+        """The constraints over whole features. One that uses an attribute as a condition
+        (``B => A.fast``) has only logical operators but is not one of them."""
+        logical = [c for c in self.get_constraints() if c.is_logical_constraint()]
+        with_attributes = self._constraints_on_attributes(logical)
+        return [c for c in logical if id(c) not in with_attributes]
+
+    def _constraints_on_attributes(self, constraints: list["Constraint"]) -> set[int]:
+        """The ids of the constraints that refer to some Feature.attribute."""
+        dotted = [(c, [name for name in c.get_features() if '.' in str(name)])
+                  for c in constraints]
+        if not any(names for _, names in dotted):
+            return set()
+        # Lazy: malformations imports this module.
+        from flamapy.metamodels.fm_metamodel.models.malformations import (  # noqa: PLC0415  pylint: disable=import-outside-toplevel,cyclic-import
+            DeclaredNames,
+        )
+        declared = DeclaredNames(self)
+        return {id(c) for c, names in dotted
+                if any(declared.is_attribute_of_feature(name) for name in names)}
 
     def get_arithmetic_constraints(self) -> list["Constraint"]:
         return [c for c in self.get_constraints() if c.is_arithmetic_constraint()]

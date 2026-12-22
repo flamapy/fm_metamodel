@@ -1,8 +1,7 @@
 """A character the UVL lexer cannot tokenize is reported instead of silently skipped (issue #112).
 
-By default the reader warns and reads the model without the character, as it did before, so models
-in the wild such as those whose root is `_Root_` keep reading; with `strict=True` it fails, as a
-syntax error of the parser does.
+The reader warns and reads the model without the character, as it did before, so models in the wild
+such as those whose root is `_Root_` keep reading; with the deprecated `strict=True` it fails.
 """
 import pytest
 
@@ -28,13 +27,12 @@ def test_leading_underscore_warns_and_reads_by_default(tmp_path) -> None:
 @pytest.mark.parametrize('text', [LEADING_UNDERSCORE, DOTTED_QUOTED_NAME],
                          ids=['leading_underscore', 'dot_in_quoted_name'])
 def test_strict_raises_flama_exception(tmp_path, text: str) -> None:
-    with pytest.raises(FlamaException):
+    with pytest.raises(FlamaException), pytest.warns(DeprecationWarning, match='strict'):
         _read(tmp_path, text, strict=True)
 
 
 def test_valid_model_reads_without_warning(tmp_path, recwarn) -> None:
-    fm = _read(tmp_path, 'features\n    Root\n        optional\n            A\n            B\n',
-               strict=True)
+    fm = _read(tmp_path, 'features\n    Root\n        optional\n            A\n            B\n')
     assert sorted(f.name for f in fm.get_features()) == ['A', 'B', 'Root']
     assert not [w for w in recwarn if issubclass(w.category, UserWarning)
                 and 'skipped characters' in str(w.message)]

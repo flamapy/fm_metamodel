@@ -20,7 +20,7 @@ def _count(fm) -> int:
 def _write_read(tmp_path, uvl: str, apply_refactorings: bool = False):
     src = tmp_path / 'model.uvl'
     src.write_text(uvl)
-    fm = UVLReader(str(src)).transform()
+    fm = UVLReader(str(src), allow_malformed_model=True).transform()
     out = tmp_path / 'model.xml'
     text = FeatureIDEWriter(str(out), fm, apply_refactorings=apply_refactorings).transform()
     return fm, FeatureIDEReader(str(out)).transform(), text

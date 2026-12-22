@@ -8,7 +8,7 @@ from flamapy.metamodels.fm_metamodel.transformations import FMSecureFeaturesName
 def _read_uvl(tmp_path, content: str) -> FeatureModel:
     path = tmp_path / "model.uvl"
     path.write_text(content)
-    return UVLReader(str(path)).transform()
+    return UVLReader(str(path), allow_malformed_model=True).transform()
 
 
 def test_safe_names_are_kept(tmp_path) -> None:
