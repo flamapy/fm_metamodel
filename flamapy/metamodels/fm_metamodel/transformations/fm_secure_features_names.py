@@ -4,10 +4,12 @@ from collections import Counter
 from typing import cast
 
 from flamapy.core.exceptions import FlamaException
-from flamapy.core.models import VariabilityModel, AST
+from flamapy.core.models import VariabilityModel
 from flamapy.core.transformations import ModelToModel
 
 from flamapy.metamodels.fm_metamodel.models import FeatureModel
+from flamapy.metamodels.fm_metamodel.models.malformations import DeclaredNames
+from flamapy.metamodels.fm_metamodel.transformations.flat_fm import rename_features_in_constraint
 
 
 class FMSecureFeaturesNames(ModelToModel):
@@ -81,8 +83,9 @@ class FMSecureFeaturesNames(ModelToModel):
             self.mapping_names[feature.name] = new_feature_name
             feature.name = new_feature_name
         if set(self.mapping_names.keys()) != set(self.mapping_names.values()):
+            declared = DeclaredNames(self.feature_model)
             for constraint in new_feature_model.get_constraints():
-                constraint.ast = secure_ast(constraint.ast, self.mapping_names)
+                rename_features_in_constraint(constraint.ast, self.mapping_names, declared)
         return new_feature_model
 
 
@@ -115,18 +118,3 @@ def prefix_if_not_letter(name: str, prefix: str) -> str:
     if prefix and not re.match(r'^[A-Za-z]', name):
         return prefix + name
     return name
-
-
-def secure_ast(ast: AST,
-               mapping_names: dict[str, str]) -> AST:
-    stack = [ast.root]
-    while stack:
-        node = stack.pop()
-        if node.is_unique_term():
-            node.data = mapping_names.get(node.data, node.data)
-        elif node.is_unary_op():
-            stack.append(node.left)
-        elif node.is_binary_op():
-            stack.append(node.right)
-            stack.append(node.left)
-    return ast

@@ -1,4 +1,5 @@
-"""The feature cardinality refactorings rename the features of each clone inside the aggregates."""
+"""The feature cardinality refactorings rename the features of each clone inside the aggregates and in
+the references to attributes."""
 import pytest
 
 from flamapy.metamodels.fm_metamodel.models.malformations import find_malformations
@@ -24,8 +25,8 @@ constraints
 @pytest.mark.parametrize('module', [
     feature_cardinality_refactoring, feature_cardinality_refactoring_paper])
 @pytest.mark.parametrize('constraint', [
-    'len(S) == 3', 'floor(N) > 2', 'A => ceil(N) > 2', 'sum(N, A) > 0'])
-def test_the_features_of_the_aggregates_are_renamed(tmp_path, module, constraint: str) -> None:
+    'len(S) == 3', 'floor(N) > 2', 'A => ceil(N) > 2', 'sum(N, A) > 0', 'A => A.N > 0'])
+def test_the_features_are_renamed(tmp_path, module, constraint: str) -> None:
     path = tmp_path / 'model.uvl'
     path.write_text(MODEL + constraint + '\n')
     fm = module.FeatureCardinalityRefactoring(UVLReader(str(path)).transform()).transform()

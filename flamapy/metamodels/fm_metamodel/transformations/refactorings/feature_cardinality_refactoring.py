@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from flamapy.core.models.variability_model import VariabilityModel
-from flamapy.core.models.ast import AST, ASTOperation
 from flamapy.metamodels.fm_metamodel.models import (
     FeatureModel,
     Feature,
@@ -12,6 +11,8 @@ from flamapy.metamodels.fm_metamodel.models import (
     Constraint,
     Cardinality
 )
+from flamapy.metamodels.fm_metamodel.models.malformations import DeclaredNames
+from flamapy.metamodels.fm_metamodel.transformations.flat_fm import rename_features_in_constraint
 from flamapy.metamodels.fm_metamodel.transformations.refactorings import (
     FMRefactoring,
     RefactoringException
@@ -29,6 +30,7 @@ class CloneContext:
     clones_features_names_map: dict[str, dict[str, str]]
     constraints_to_be_removed: set[Constraint]
     constraints_to_be_added: list[Constraint]
+    declared: DeclaredNames
 
 
 class FeatureCardinalityRefactoring(FMRefactoring):
@@ -79,6 +81,8 @@ class FeatureCardinalityRefactoring(FMRefactoring):
         # The feature cardinality is not any more a multifeature
         instance.feature_cardinality = Cardinality(1, 1)
 
+        # The names before cloning
+        declared = DeclaredNames(self.feature_model)
         # Number of clones
         n_clones = get_number_of_clones(card_min, card_max)
 
@@ -104,7 +108,8 @@ class FeatureCardinalityRefactoring(FMRefactoring):
                                    clone_index=clone_i,
                                    clones_features_names_map=clones_features_names_map,
                                    constraints_to_be_removed=constraints_to_be_removed,
-                                   constraints_to_be_added=constraints_to_be_added
+                                   constraints_to_be_added=constraints_to_be_added,
+                                   declared=declared
                                    )
             create_clone_subtree(context)
         # Store the mapping names
@@ -156,18 +161,20 @@ def create_clone_subtree(context: CloneContext) -> None:
 
         # Contextualize constraints for this clone
         for constraint in context.feature_model.get_constraints():
-            features_in_constraint = constraint.get_features()
+            features_in_constraint = map(context.declared.feature_of, constraint.get_features())
             if any(feat in features_names_map for feat in features_in_constraint):
                 new_ctc = contextualize_constraint(context.feature_model,
                                                    constraint,
-                                                   features_names_map)
+                                                   features_names_map,
+                                                   context.declared)
                 context.constraints_to_be_removed.add(constraint)
                 context.constraints_to_be_added.append(new_ctc)
 
 
 def contextualize_constraint(feature_model: FeatureModel,
                              constraint: Constraint,
-                             features_names_map: dict[str, str]) -> Constraint:
+                             features_names_map: dict[str, str],
+                             declared: DeclaredNames) -> Constraint:
     """Create a contextualized constraint for the given constraints according to the provided
     feature clone."""
     logger.debug("Contextualizing constraint %s for features %s",
@@ -178,7 +185,7 @@ def contextualize_constraint(feature_model: FeatureModel,
     name_ctc = FMRefactoring.get_new_constraint_name(feature_model, new_constraint.name)
     new_constraint.name = name_ctc
     # Update the AST with the new names of features clones
-    new_constraint.ast = rename_ast(new_constraint.ast, features_names_map)
+    rename_features_in_constraint(new_constraint.ast, features_names_map, declared)
     return new_constraint
 
 
@@ -195,21 +202,3 @@ def rename_features(feature_model: FeatureModel,
         features_map[old_name] = child.name
         features.extend(child.get_children())
     return features_map
-
-
-def rename_ast(ast: AST,
-               mapping_names: dict[str, str]) -> AST:
-    stack = [ast.root]
-    while stack:
-        node = stack.pop()
-        if node is None:
-            continue
-        if node.is_unique_term():
-            node.data = mapping_names.get(node.data, node.data)
-        elif node.data in (ASTOperation.SUM, ASTOperation.AVG):
-            # The first operand of sum/avg is the name of an attribute.
-            stack.append(node.right)
-        else:
-            stack.append(node.right)
-            stack.append(node.left)
-    return ast

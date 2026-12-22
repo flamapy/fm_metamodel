@@ -44,14 +44,18 @@ class DeclaredNames:
 
     def is_attribute_of_feature(self, name: str) -> bool:
         """Whether the name is 'Feature.attribute' (both parts may contain dots)."""
+        return name not in self.features and self.feature_of(name) is not None
+
+    def feature_of(self, name: str) -> Optional[str]:
+        """The feature that a name of a constraint refers to: 'Feature' or 'Feature.attribute'."""
         if name in self.features:
-            return False
+            return name
         end = name.find('.')
         while end != -1:
             if name[:end] in self.features and name[end + 1:] in self.attributes:
-                return True
+                return name[:end]
             end = name.find('.', end + 1)
-        return False
+        return None
 
     def undeclared(self, constraint: Constraint) -> list[str]:
         """The names used in a constraint that nothing in the model declares."""

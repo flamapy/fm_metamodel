@@ -8,6 +8,7 @@ from flamapy.core.models import VariabilityModel, AST
 from flamapy.core.models.ast import ASTOperation, Node
 
 from flamapy.metamodels.fm_metamodel.models import FeatureModel, Feature
+from flamapy.metamodels.fm_metamodel.models.malformations import DeclaredNames
 
 
 class FlatFM(ModelToModel):
@@ -184,6 +185,18 @@ def get_feature_terms(ast: AST) -> list[Node]:
               and not node.data.startswith("'")):
             terms.append(node)
     return terms
+
+
+def rename_features_in_constraint(ast: AST, new_names: dict[str, str],
+                                  declared: DeclaredNames) -> None:
+    """Rename the features of a constraint, also in the references to their attributes.
+
+    `declared` has the names of the model before the renaming.
+    """
+    for node in get_feature_terms(ast):
+        feature = declared.feature_of(node.data)
+        if feature in new_names:
+            node.data = new_names[feature] + node.data[len(feature):]
 
 
 def put_namespace_to_constraint(ast: AST, namespace: str) -> None:

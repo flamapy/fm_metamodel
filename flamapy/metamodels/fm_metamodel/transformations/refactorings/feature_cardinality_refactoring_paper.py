@@ -11,6 +11,8 @@ from flamapy.metamodels.fm_metamodel.models import (
     Constraint,
     Cardinality
 )
+from flamapy.metamodels.fm_metamodel.models.malformations import DeclaredNames
+from flamapy.metamodels.fm_metamodel.transformations.flat_fm import rename_features_in_constraint
 from flamapy.metamodels.fm_metamodel.transformations.refactorings import (
     FMRefactoring,
     RefactoringException
@@ -25,6 +27,7 @@ class ContextualConstraintContext:
     ctcs_to_be_removed: set[Constraint]
     ctcs_to_be_added: list[Constraint]
     ctcs_for_all_clones: set[Constraint]
+    declared: DeclaredNames
 
 
 class FeatureCardinalityRefactoring(FMRefactoring):
@@ -68,6 +71,8 @@ class FeatureCardinalityRefactoring(FMRefactoring):
         # The feature cardinality is not any more a multifeature
         instance.feature_cardinality = Cardinality(1, 1)
 
+        # The names before cloning
+        declared = DeclaredNames(self.feature_model)
         # Number of clones
         n_clones = get_number_of_clones(card_min, card_max)
 
@@ -95,7 +100,8 @@ class FeatureCardinalityRefactoring(FMRefactoring):
                                                   features_names_map=features_names_map,
                                                   ctcs_to_be_removed=constraints_to_be_removed,
                                                   ctcs_to_be_added=constraints_to_be_added,
-                                                  ctcs_for_all_clones=constraints_for_all_clones
+                                                  ctcs_for_all_clones=constraints_for_all_clones,
+                                                  declared=declared
                                                   )
             create_contextual_constraint(context)
         # Remove the original constraints
@@ -104,9 +110,10 @@ class FeatureCardinalityRefactoring(FMRefactoring):
         add_constraints(self.feature_model, constraints_to_be_added)
         # Contextualize constraints for all clones
         for ctc in constraints_for_all_clones:
-            for feature_name in ctc.get_features():
-                if any(feature_name in names_map
-                       for names_map in clones_features_names_map.values()):
+            for feature_name in {declared.feature_of(name) for name in ctc.get_features()}:
+                if feature_name is not None and any(
+                        feature_name in names_map
+                        for names_map in clones_features_names_map.values()):
                     # Contextualize constraint for the clone
                     or_ctc = create_or_constraint_for_clones(feature_name,
                                                              clones_features_names_map)
@@ -143,7 +150,8 @@ def add_constraints(feature_model: FeatureModel,
 def create_contextual_constraint(context: ContextualConstraintContext) -> None:
     """Create contextual constraints for the given feature clone."""
     for constraint in context.feature_model.get_constraints():
-        features_in_constraint = constraint.get_features()
+        features_in_constraint = list(map(context.declared.feature_of,
+                                          constraint.get_features()))
         if features_in_constraint and all(feat in context.features_names_map
                                           for feat in features_in_constraint):
             # Contextualize constraint for the clone
@@ -151,7 +159,8 @@ def create_contextual_constraint(context: ContextualConstraintContext) -> None:
             new_constraint = contextualize_constraint(context.feature_model,
                                                       constraint,
                                                       context.feature_clone_i,
-                                                      context.features_names_map)
+                                                      context.features_names_map,
+                                                      context.declared)
             context.ctcs_to_be_added.append(new_constraint)
         elif any(feat in context.features_names_map for feat in features_in_constraint):
             # Contextualize constraint for the clone and mark it for all clones
@@ -160,13 +169,15 @@ def create_contextual_constraint(context: ContextualConstraintContext) -> None:
             new_constraint = contextualize_constraint(context.feature_model,
                                                       constraint,
                                                       context.feature_clone_i,
-                                                      context.features_names_map)
+                                                      context.features_names_map,
+                                                      context.declared)
             context.ctcs_to_be_added.append(new_constraint)
 
 def contextualize_constraint(feature_model: FeatureModel,
                              constraint: Constraint,
                              feature_clone_i: Feature,
-                             features_names_map: dict[str, str]) -> Constraint:
+                             features_names_map: dict[str, str],
+                             declared: DeclaredNames) -> Constraint:
     """Create a contextualized constraint for the given constraints according to the provided
     feature clone."""
     # Create a copy of the constraint
@@ -175,7 +186,7 @@ def contextualize_constraint(feature_model: FeatureModel,
     name_ctc = FMRefactoring.get_new_constraint_name(feature_model, new_constraint.name)
     new_constraint.name = name_ctc
     # Update the AST with the new names of features clones
-    new_constraint.ast = rename_ast(new_constraint.ast, features_names_map)
+    rename_features_in_constraint(new_constraint.ast, features_names_map, declared)
     # Add context to the constraint
     new_constraint.ast = AST.create_binary_operation(ASTOperation.IMPLIES,
                                                      Node(feature_clone_i.name),
@@ -222,24 +233,6 @@ def replace_feature_by_ctc(ast: AST, feature_name: str, or_ctc: Node) -> AST:
         elif node.is_unary_op():
             stack.append(node.left)
         elif node.is_binary_op():
-            stack.append(node.right)
-            stack.append(node.left)
-    return ast
-
-
-def rename_ast(ast: AST,
-               mapping_names: dict[str, str]) -> AST:
-    stack = [ast.root]
-    while stack:
-        node = stack.pop()
-        if node is None:
-            continue
-        if node.is_unique_term():
-            node.data = mapping_names.get(node.data, node.data)
-        elif node.data in (ASTOperation.SUM, ASTOperation.AVG):
-            # The first operand of sum/avg is the name of an attribute.
-            stack.append(node.right)
-        else:
             stack.append(node.right)
             stack.append(node.left)
     return ast
