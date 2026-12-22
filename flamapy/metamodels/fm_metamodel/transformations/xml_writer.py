@@ -6,8 +6,13 @@ from flamapy.core.models.ast import ASTOperation, Node
 from flamapy.core.transformations import ModelToText
 
 from flamapy.metamodels.fm_metamodel.models import Feature, FeatureModel, Relation
+from flamapy.metamodels.fm_metamodel.transformations.constraint_support import (
+    reject_non_boolean_constraints,
+)
 
 logger = logging.getLogger(__name__)
+
+_Relation = tuple[str, str, str]  # ('requires' | 'excludes', feature, feature)
 
 
 class XMLWriter(ModelToText):
@@ -16,21 +21,26 @@ class XMLWriter(ModelToText):
     This is the counterpart of XMLReader. The output is readable by XMLReader
     and compatible with the FaMA analysis tool.
 
-    Only requires/excludes cross-tree constraints are supported by this format.
-    Complex constraints are skipped; inspect ``skipped_constraints`` after
-    calling ``transform()`` to retrieve the ones that were dropped.
+    The format only has requires/excludes cross-tree constraints. A constraint that is
+    equivalent to several of them (``A => B & C``) is written as such. Other Boolean
+    constraints are skipped with a warning; inspect ``skipped_constraints`` after calling
+    ``transform()`` to retrieve the ones that were dropped. A model with arithmetic, aggregate
+    or string constraints is rejected; ``boolean_only=True`` writes its Boolean part.
     """
 
     @staticmethod
     def get_destination_extension() -> str:
         return 'xml'
 
-    def __init__(self, path: str, source_model: FeatureModel) -> None:
+    def __init__(self, path: str, source_model: FeatureModel, *,
+                 boolean_only: bool = False) -> None:
         self._path = path
         self._source_model = source_model
+        self._boolean_only = boolean_only
         self.skipped_constraints: list[str] = []
 
     def transform(self) -> str:
+        reject_non_boolean_constraints(self._source_model, 'FaMa XML', self._boolean_only)
         self.skipped_constraints = []
 
         fm_el = ET.Element('feature-model')
@@ -81,45 +91,68 @@ class XMLWriter(ModelToText):
         """requires/excludes pairs for every constraint FaMa XML can express.
 
         Besides `A requires B` / `A => B` and `A excludes B`, the equivalent forms
-        `A => !B` and `!(A & B)` are written as excludes and `A <=> B` as two requires.
+        `A => !B` and `!(A & B)` are written as excludes, `A <=> B` as two requires, and the
+        conjunctions of these as all their relations.
         """
         requires_list: list[tuple[str, str]] = []
         excludes_list: list[tuple[str, str]] = []
-        for constraint in self._source_model.get_constraints():
-            pairs = _binary_pairs(constraint.ast.root)
-            if pairs is None:
+        for constraint in self._source_model.get_logical_constraints():
+            relations = _binary_relations(constraint.ast.root)
+            if relations is None:
                 raw = str(constraint)
                 logger.warning('Constraint skipped (unsupported in XML format): %s', raw)
                 self.skipped_constraints.append(raw)
                 continue
-            kind, found = pairs
-            (requires_list if kind == 'requires' else excludes_list).extend(found)
+            for kind, origin, destination in relations:
+                target = requires_list if kind == 'requires' else excludes_list
+                target.append((origin, destination))
         return requires_list, excludes_list
 
 
-def _binary_pairs(node: Node) -> tuple[str, list[tuple[str, str]]] | None:
-    """('requires' | 'excludes', pairs) when the constraint is a binary relation between two
-    features that FaMa XML can express, otherwise None."""
-    def term(n: Node | None) -> str | None:
-        return str(n.data) if n is not None and n.is_term() else None
-
-    def negated_term(n: Node | None) -> str | None:
-        return term(n.left) if n is not None and n.data == ASTOperation.NOT else None
-
+def _binary_relations(node: Node) -> list[_Relation] | None:
+    """The requires/excludes relations that together mean the same as the constraint, or None
+    when FaMa XML cannot express it."""
     op, left, right = node.data, node.left, node.right
-    if op in (ASTOperation.REQUIRES, ASTOperation.IMPLIES) and term(left):
-        if term(right):
-            return 'requires', [(term(left), term(right))]  # type: ignore[list-item]
-        if negated_term(right):
-            return 'excludes', [(term(left), negated_term(right))]  # type: ignore[list-item]
-    if op == ASTOperation.EXCLUDES and term(left) and term(right):
-        return 'excludes', [(term(left), term(right))]  # type: ignore[list-item]
-    if op == ASTOperation.EQUIVALENCE and term(left) and term(right):
-        return 'requires', [(term(left), term(right)), (term(right), term(left))]  # type: ignore[list-item]
-    if op == ASTOperation.NOT and left is not None and left.data == ASTOperation.AND \
-            and term(left.left) and term(left.right):
-        return 'excludes', [(term(left.left), term(left.right))]  # type: ignore[list-item]
+    if op == ASTOperation.AND:
+        return _all_of([_binary_relations(left), _binary_relations(right)])
+    if op == ASTOperation.EQUIVALENCE:
+        return _all_of([_implication(left, right), _implication(right, left)])
+    if op in (ASTOperation.REQUIRES, ASTOperation.IMPLIES):
+        return _implication(left, right)
+    if op == ASTOperation.EXCLUDES and left.is_term() and right.is_term():
+        return [('excludes', str(left.data), str(right.data))]
+    if op == ASTOperation.NOT and left.data == ASTOperation.AND \
+            and left.left.is_term() and left.right.is_term():
+        return [('excludes', str(left.left.data), str(left.right.data))]
     return None
+
+
+def _implication(condition: Node, consequence: Node) -> list[_Relation] | None:
+    """``condition => consequence``: A | B => C is A => C and B => C, and A => B & C is A => B
+    and A => C."""
+    if condition.data == ASTOperation.OR:
+        return _all_of([_implication(condition.left, consequence),
+                        _implication(condition.right, consequence)])
+    if consequence.data == ASTOperation.AND:
+        return _all_of([_implication(condition, consequence.left),
+                        _implication(condition, consequence.right)])
+    if not condition.is_term():
+        return None
+    if consequence.is_term():
+        return [('requires', str(condition.data), str(consequence.data))]
+    if consequence.data == ASTOperation.NOT and consequence.left.is_term():
+        return [('excludes', str(condition.data), str(consequence.left.data))]
+    return None
+
+
+def _all_of(parts: list[list[_Relation] | None]) -> list[_Relation] | None:
+    relations: list[_Relation] = []
+    for part in parts:
+        if part is None:
+            return None
+        relations += part
+    return relations
+
 
 def _write_feature(feature: Feature, parent_el: ET.Element, counters: list[int]) -> None:
     """Recursively append FAMA XML child elements to *parent_el*."""

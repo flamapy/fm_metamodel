@@ -5,6 +5,9 @@ from typing import Any
 from flamapy.core.models.ast import Node, ASTOperation
 from flamapy.core.transformations import ModelToText
 from flamapy.metamodels.fm_metamodel.models import FeatureModel, Feature, Constraint, Relation
+from flamapy.metamodels.fm_metamodel.transformations.constraint_support import (
+    reject_non_boolean_constraints,
+)
 from flamapy.metamodels.fm_metamodel.transformations.group_support import (
     decompose_groups,
     mixed_decomposition,
@@ -20,7 +23,8 @@ class GlencoeWriter(ModelToText):
     Features with several groups, or a group and other relations, are rejected; with
     `apply_refactorings=True` a copy of the model is refactored first
     (MultipleGroupDecompositionRefactoring), which adds abstract features but keeps the
-    configurations of the original features.
+    configurations of the original features. So are the models with arithmetic, aggregate or
+    string constraints; `boolean_only=True` writes the Boolean part of the model, with a warning.
     """
     CTC_TYPES = {
         ASTOperation.NOT: "NotTerm",
@@ -38,12 +42,14 @@ class GlencoeWriter(ModelToText):
         return "gfm.json"
 
     def __init__(self, path: str, source_model: FeatureModel,
-                 apply_refactorings: bool = False) -> None:
+                 apply_refactorings: bool = False, *, boolean_only: bool = False) -> None:
         self.path = path
         self.source_model = source_model
         self.apply_refactorings = apply_refactorings
+        self.boolean_only = boolean_only
 
     def transform(self) -> str:
+        reject_non_boolean_constraints(self.source_model, 'Glencoe', self.boolean_only)
         model = prepare_model(self.source_model, 'Glencoe', [mixed_decomposition],
                               [decompose_groups], self.apply_refactorings)
         json_object = _to_json(model)
@@ -58,8 +64,8 @@ def _to_json(feature_model: FeatureModel) -> dict[str, Any]:
     """Glencoe gives each feature one decomposition type: FEATURE (mandatory/optional children),
     XOR, OR or GENOR [min..max] (also used for mutex groups, [0..1]). Every feature of the model
     has a single group or only mandatory/optional children (see GlencoeWriter.transform).
-    Names are written as they are: Glencoe is JSON and needs no escaping. Only logical
-    constraints are written; arithmetic constraints are omitted (as in PLWriter)."""
+    Names are written as they are: Glencoe is JSON and needs no escaping. Only the
+    Boolean constraints are written (GlencoeWriter rejects a model that has others)."""
     result: dict[str, Any] = {}
     result["id"] = f"FM_{feature_model.root.name}"
     result["name"] = f"FM_{feature_model.root.name}"

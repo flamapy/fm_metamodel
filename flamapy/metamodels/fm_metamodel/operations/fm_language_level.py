@@ -46,6 +46,9 @@ def get_major_level(feature_model: FeatureModel) -> MajorLevel:
         major_level = MajorLevel.TYPE
     elif any(ctc.is_arithmetic_constraint() for ctc in feature_model.get_constraints()):
         major_level = MajorLevel.ARITHMETIC
+    elif len(feature_model.get_logical_constraints()) < sum(
+            ctc.is_logical_constraint() for ctc in feature_model.get_constraints()):
+        major_level = MajorLevel.ARITHMETIC  # an attribute used as a condition: B => A.fast
     return major_level
 
 

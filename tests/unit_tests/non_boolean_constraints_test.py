@@ -3,8 +3,12 @@
 import pytest
 
 from flamapy.core.exceptions import FlamaException
+from flamapy.core.models.language_level import MajorLevel
 from flamapy.metamodels.fm_metamodel.models import ClauseSet
-from flamapy.metamodels.fm_metamodel.transformations import PLWriter, SPLOTWriter, UVLReader
+from flamapy.metamodels.fm_metamodel.operations.fm_language_level import (
+    calculate_language_level)
+from flamapy.metamodels.fm_metamodel.transformations import (
+    GlencoeWriter, PLWriter, SPLOTWriter, UVLReader, XMLReader, XMLWriter)
 
 ARITHMETIC = ('features\n    R\n        mandatory\n            A {Price 5}\n'
               '        optional\n            B {Price 4}\nconstraints\n    A.Price + B.Price < 6\n')
@@ -17,13 +21,15 @@ def _read(tmp_path, text: str):
     return UVLReader(str(src)).transform()
 
 
-@pytest.mark.parametrize('writer', [SPLOTWriter, PLWriter], ids=['splot', 'pl'])
+@pytest.mark.parametrize('writer', [SPLOTWriter, PLWriter, GlencoeWriter, XMLWriter],
+                         ids=['splot', 'pl', 'glencoe', 'fama'])
 def test_writers_reject_non_boolean_constraints(tmp_path, writer) -> None:
     with pytest.raises(FlamaException, match=r'non-Boolean constraint.*A\.Price \+ B\.Price\)? < 6'):
         writer(str(tmp_path / 'out'), _read(tmp_path, ARITHMETIC)).transform()
 
 
-@pytest.mark.parametrize('writer', [SPLOTWriter, PLWriter], ids=['splot', 'pl'])
+@pytest.mark.parametrize('writer', [SPLOTWriter, PLWriter, GlencoeWriter, XMLWriter],
+                         ids=['splot', 'pl', 'glencoe', 'fama'])
 def test_writers_still_write_boolean_models(tmp_path, writer) -> None:
     assert writer(str(tmp_path / 'out'), _read(tmp_path, BOOLEAN)).transform()
 
@@ -85,3 +91,37 @@ def test_boolean_only_featureide_file_reads_back(tmp_path) -> None:
 def test_boolean_only_on_a_boolean_model_does_not_warn(tmp_path, recwarn) -> None:
     SPLOTWriter(str(tmp_path / 'out'), _read(tmp_path, BOOLEAN), boolean_only=True).transform()
     assert not [w for w in recwarn if 'Boolean part' in str(w.message)]
+
+
+def test_an_attribute_as_a_condition_is_not_a_boolean_constraint(tmp_path) -> None:
+    fm = _read(tmp_path, 'features\n    R\n        optional\n            A {fast true}\n'
+                         '            B\nconstraints\n    B => A.fast\n    B => A\n')
+    assert [str(ctc.ast) for ctc in fm.get_logical_constraints()] == ['IMPLIES[B][A]']
+    assert calculate_language_level(fm).major == MajorLevel.ARITHMETIC
+    with pytest.raises(FlamaException, match='A.fast'):
+        SPLOTWriter(str(tmp_path / 'out'), fm).transform()
+
+
+@pytest.mark.parametrize('constraint, expected', [
+    ('A => B & C', ['A requires B', 'A requires C']),
+    ('A | B => D', ['A requires D', 'B requires D']),
+    ('(A => B) & (C => !D)', ['A requires B', 'C excludes D']),
+    ('A <=> D', ['A requires D', 'D requires A']),
+    ('A | B => C & !D', ['A excludes D', 'A requires C', 'B excludes D', 'B requires C']),
+])
+def test_fama_xml_writes_a_conjunction_as_several_relations(tmp_path, constraint, expected) -> None:
+    fm = _read(tmp_path, 'features\n    R\n        optional\n            A\n            B\n'
+                         f'            C\n            D\nconstraints\n    {constraint}\n')
+    out = str(tmp_path / 'out.xml')
+    writer = XMLWriter(out, fm)
+    writer.transform()
+    assert writer.skipped_constraints == []
+    read = [ctc.ast.root for ctc in XMLReader(out).transform().get_constraints()]
+    assert sorted(f'{n.left.data} {n.data.value.lower()} {n.right.data}' for n in read) == expected
+
+
+def test_fama_xml_skips_what_it_cannot_express(tmp_path) -> None:
+    fm = _read(tmp_path, 'features\n    R\n        optional\n            A\n            B\n'
+                         '            C\nconstraints\n    A => B | C\n    A => B\n')
+    writer = XMLWriter(str(tmp_path / 'out.xml'), fm)
+    assert 'requires' in writer.transform() and len(writer.skipped_constraints) == 1

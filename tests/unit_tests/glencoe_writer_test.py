@@ -54,11 +54,14 @@ def test_names_are_written_as_they_are(tmp_path) -> None:
     assert _count(back) == _count(fm)
 
 
-def test_arithmetic_constraints_are_omitted(tmp_path) -> None:
+def test_arithmetic_constraints_are_left_out_only_on_request(tmp_path) -> None:
     fm = _read_uvl(tmp_path, 'features\n    R\n        optional\n            A {Price 3}\n'
                              '            B\nconstraints\n    A => B\n    A.Price > 2\n')
-    text = GlencoeWriter(str(tmp_path / 'out.gfm.json'), fm).transform()
-    assert 'GREATER' not in text
+    with pytest.raises(FlamaException, match='Glencoe cannot represent the 1 non-Boolean'):
+        GlencoeWriter(str(tmp_path / 'out.gfm.json'), fm).transform()
+    with pytest.warns(UserWarning, match='left out'):
+        text = GlencoeWriter(str(tmp_path / 'out.gfm.json'), fm, boolean_only=True).transform()
+    assert 'ImpliesTerm' in text and 'GREATER' not in text
 
 
 @pytest.mark.parametrize('uvl', GROUP_SHAPES[:2])

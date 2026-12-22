@@ -16,8 +16,10 @@ MAX_SHOWN = 5  # constraints listed in a message
 
 
 def non_boolean_constraints(feature_model: FeatureModel) -> list[Constraint]:
-    """The constraints of the model that are not Boolean (arithmetic, aggregate, string)."""
-    return [ctc for ctc in feature_model.get_constraints() if not ctc.is_logical_constraint()]
+    """The constraints of the model that are not Boolean (arithmetic, aggregate, string, or
+    on an attribute)."""
+    boolean = {id(ctc) for ctc in feature_model.get_logical_constraints()}
+    return [ctc for ctc in feature_model.get_constraints() if id(ctc) not in boolean]
 
 
 def describe_constraints(constraints: list[Constraint]) -> str:
