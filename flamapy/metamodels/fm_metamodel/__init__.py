@@ -14,8 +14,8 @@ MANIFEST = PluginManifest(
     supported_level=LanguageLevel(MajorLevel.TYPE, set(ALL_MINOR_LEVELS)),
     operations={
         # FMCoreFeatures reads the tree only (mandatory chains from the root) and ignores
-        # the cross-tree constraints: an estimate, never chosen by the planner unless the
-        # caller allows approximate results.
+        # the cross-tree constraints: an estimate, never chosen by the planner; it runs
+        # when the caller names the backend.
         'core_features': OperationCapability(
             exact=False,
             cost_curve=((100, 1), (200, 2), (500, 14), (2000, 60), (5000, 190), (10000, 880),
