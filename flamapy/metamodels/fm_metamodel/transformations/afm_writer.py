@@ -108,7 +108,9 @@ class AFMWriter(ModelToText):
         if len(children) == 1 and (relation.card_min, relation.card_max) == (0, 1):
             return f'[{self._name(children[0])}]'
         names = ' '.join(self._name(child) for child in children)
-        return f'[{relation.card_min},{relation.card_max}]{{{names}}}'
+        # AFM has no '*': an open maximum (-1) is the number of children.
+        card_max = relation.card_max if relation.card_max >= 0 else len(children)
+        return f'[{relation.card_min},{card_max}]{{{names}}}'
 
     def serialize_attributes(self) -> str:
         result = '%Attributes\n'

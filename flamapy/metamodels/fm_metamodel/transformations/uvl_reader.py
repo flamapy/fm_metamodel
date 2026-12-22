@@ -7,7 +7,7 @@ from antlr4 import CommonTokenStream, FileStream
 from antlr4.error.ErrorListener import ErrorListener
 from uvl.UVLPythonParser import UVLPythonParser
 
-from flamapy.core.exceptions import FlamaException
+from flamapy.core.exceptions import FlamaException, ParsingException
 from flamapy.core.transformations import TextToModel
 from flamapy.core.models.ast import AST, ASTOperation, Node, NodeType
 from flamapy.metamodels.fm_metamodel.transformations._uvl_lexer import uvl_lexer
@@ -20,6 +20,9 @@ from flamapy.metamodels.fm_metamodel.models import (
     Cardinality,
     FeatureType
 )
+
+
+MAX_SHOWN_ERRORS = 5  # syntax errors included in the exception; all of them are logged
 
 
 class CustomErrorListener(ErrorListener):
@@ -45,7 +48,8 @@ class UVLReader(TextToModel):
     def get_source_extension() -> str:
         return "uvl"
 
-    def __init__(self, path: str, strict: bool = False) -> None:
+    def __init__(self, path: str, strict: bool = False,
+                 _importing: tuple[str, ...] = ()) -> None:
         """Read the UVL model at `path`.
 
         A character the UVL lexer cannot tokenize (e.g. the leading `_` of `_Root_`) is skipped
@@ -53,6 +57,8 @@ class UVLReader(TextToModel):
         `strict=True` it makes the reader fail, as a syntax error of the parser always does.
         """
         self.strict: bool = strict
+        # The files being read that led to this one through their imports.
+        self._importing = (*_importing, os.path.abspath(path))
         self.path: str = os.sep.join(path.split(os.sep)[:-1])
         self.file: str = path.rsplit(os.sep, maxsplit=1)[-1]
         self.namespace: str = ""
@@ -95,7 +101,11 @@ class UVLReader(TextToModel):
         if error_listener.errors:
             for error in error_listener.errors:
                 logging.error(error)
-            raise FlamaException("Parsing failed due to syntax errors.")
+            shown = "; ".join(error_listener.errors[:MAX_SHOWN_ERRORS])
+            more = len(error_listener.errors) - MAX_SHOWN_ERRORS
+            raise ParsingException(
+                f"{self.file} could not be read. {shown}"
+                + (f"; and {more} more error(s)" if more > 0 else ""))
 
     def process_attributes(
         self, feature: Feature, attributes_node: UVLPythonParser.AttributeContext
@@ -571,7 +581,12 @@ class UVLReader(TextToModel):
                         "Import %s not found in path %s", namespace, self.path
                     )
                     continue
-                self.imports[namespace] = UVLReader(import_path, strict=self.strict).transform()
+                if os.path.abspath(import_path) in self._importing:
+                    chain = [os.path.basename(file) for file in
+                             (*self._importing, os.path.abspath(import_path))]
+                    raise ParsingException(f"Circular import: {' -> '.join(chain)}")
+                self.imports[namespace] = UVLReader(
+                    import_path, strict=self.strict, _importing=self._importing).transform()
             # The same model may be imported under several aliases: each one resolves to it.
             self.import_root[alias or namespace] = namespace
 
