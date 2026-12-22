@@ -21,7 +21,7 @@ class JSONReader(TextToModel):
 
     @staticmethod
     def get_source_extension() -> str:
-        return '.json'
+        return 'json'
 
     def __init__(self, path: str) -> None:
         self.path = path
