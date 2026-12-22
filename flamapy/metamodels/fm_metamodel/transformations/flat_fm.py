@@ -5,7 +5,6 @@ from typing import cast
 from flamapy.core.exceptions import FlamaException
 from flamapy.core.transformations import ModelToModel
 from flamapy.core.models import VariabilityModel, AST
-from flamapy.core.models.ast import ASTOperation, Node
 
 from flamapy.metamodels.fm_metamodel.models import FeatureModel, Feature
 from flamapy.metamodels.fm_metamodel.models.malformations import DeclaredNames
@@ -134,7 +133,7 @@ def _reject_ambiguous_references(feature_model: FeatureModel, repeated: set[str]
     than once cannot tell which instance it means; say so instead of guessing."""
     namespaces = {'.'.join(name.split('.')[:-1]) for name in repeated}
     for ctc in feature_model.ctcs:
-        for node in get_feature_terms(ctc.ast):
+        for node in ctc.ast.get_feature_nodes():
             namespace = '.'.join(str(node.data).split('.')[:-1])
             if namespace in namespaces:
                 raise FlamaException(
@@ -165,35 +164,13 @@ def get_imported_models_by_root(feature_model: FeatureModel) -> dict[int, Featur
     return imported_models
 
 
-def get_feature_terms(ast: AST) -> list[Node]:
-    """Return the terms of the constraint that reference a feature (or a Feature.Attribute).
-
-    Literals are excluded, and so is the attribute name of the sum/avg aggregates
-    (e.g., in sum(Price, B) only B is a feature).
-    """
-    terms = []
-    stack = [ast.root]
-    while stack:
-        node = stack.pop()
-        if node is None:
-            continue
-        if node.data in (ASTOperation.SUM, ASTOperation.AVG):
-            stack.append(node.right)
-        elif node.is_op():
-            stack.extend([node.left, node.right])
-        elif (isinstance(node.data, str) and not node.is_literal()
-              and not node.data.startswith("'")):
-            terms.append(node)
-    return terms
-
-
 def rename_features_in_constraint(ast: AST, new_names: dict[str, str],
                                   declared: DeclaredNames) -> None:
     """Rename the features of a constraint, also in the references to their attributes.
 
     `declared` has the names of the model before the renaming.
     """
-    for node in get_feature_terms(ast):
+    for node in ast.get_feature_nodes():
         feature = declared.feature_of(node.data)
         if feature in new_names:
             node.data = new_names[feature] + node.data[len(feature):]
@@ -201,13 +178,13 @@ def rename_features_in_constraint(ast: AST, new_names: dict[str, str],
 
 def put_namespace_to_constraint(ast: AST, namespace: str) -> None:
     """Put the namespace to the features referenced in the constraint."""
-    for node in get_feature_terms(ast):
+    for node in ast.get_feature_nodes():
         node.data = f'{namespace}.{node.data}'
 
 
 def remove_namespace_constraint(ast: AST, feature_model: FeatureModel) -> None:
     """Remove the import aliases of the features referenced in a constraint of the model."""
-    for node in get_feature_terms(ast):
+    for node in ast.get_feature_nodes():
         node.data = remove_namespace(node.data, feature_model)
 
 

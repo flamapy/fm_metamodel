@@ -3,7 +3,7 @@ from functools import total_ordering
 from enum import Enum
 
 from flamapy.core.exceptions import FlamaException
-from flamapy.core.models import AST, VariabilityModel, VariabilityElement, ASTOperation, NodeType
+from flamapy.core.models import AST, VariabilityModel, VariabilityElement, ASTOperation
 from flamapy.core.models.language_level import LanguageLevel
 from flamapy.core.models.ast import LOGICAL_OPERATORS, ARITHMETIC_OPERATORS, AGGREGATION_OPERATORS
 from flamapy.core.models.ast import simplify_formula, propagate_negation, to_cnf
@@ -261,34 +261,8 @@ class Constraint:
         self._ast = ast
 
     def get_features(self) -> list[str]:
-        """List of features' names involved in the constraint.
-
-        Uses node_type information when available (set by readers that support it).
-        Falls back to heuristics for nodes without explicit type info.
-        """
-        features = set()
-        stack = [self.ast.root]
-        while stack:
-            node = stack.pop()
-            if node is None:
-                continue
-            if node.is_unique_term():
-                if node.node_type is not None:
-                    if node.node_type == NodeType.FEATURE:
-                        features.add(node.data)
-                    # NodeType.LITERAL: skip
-                # Fallback heuristics for nodes without explicit type (backward compatibility)
-                elif not isinstance(node.data, (int, float)) and not (
-                    isinstance(node.data, str) and node.data.startswith("'")
-                ):
-                    features.add(node.data)
-            elif node.data in (ASTOperation.SUM, ASTOperation.AVG):
-                # The first operand of sum/avg is the name of an attribute.
-                stack.append(node.right)
-            else:
-                stack.append(node.right)
-                stack.append(node.left)
-        return list(features)
+        """List of features' names involved in the constraint, without repetitions."""
+        return list(dict.fromkeys(node.data for node in self.ast.get_feature_nodes()))
 
     def is_logical_constraint(self) -> bool:
         """Return true if the constraint contains only logical operators."""

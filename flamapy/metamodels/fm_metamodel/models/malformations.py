@@ -69,16 +69,11 @@ class DeclaredNames:
                 # The first operand of sum/avg is the name of an attribute.
                 aggregates = node.data in (ASTOperation.SUM, ASTOperation.AVG)
                 stack += [(node.right, False), (node.left, aggregates)]
-            elif self._is_reference(node) and not (
+            elif node.names_a_feature() and not (
                     node.data in self.features or self.is_attribute_of_feature(node.data)
                     or (aggregated and node.data in self.attributes)):
                 found.append(node.data)
         return list(dict.fromkeys(found))
-
-    @staticmethod
-    def _is_reference(node: Node) -> bool:
-        return (isinstance(node.data, str) and not node.is_literal()
-                and not node.data.startswith("'"))
 
 
 def find_malformations(feature_model: FeatureModel) -> list[str]:
