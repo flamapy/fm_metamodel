@@ -70,7 +70,7 @@ class FeatureIDEWriter(ModelToText):
                               self.apply_refactorings)
         fm_tree = _to_featureidexml(model).getroot()
         if fm_tree is None:
-            raise ValueError("The FeatureIDE XML tree has no root element.")
+            raise FlamaException("The FeatureIDE XML tree has no root element.")
         if note:
             fm_tree.insert(0, ElementTree.Comment(f' {xml_comment(note)} '))
         xml_str = ElementTree.tostring(fm_tree,
@@ -150,7 +150,7 @@ def _write_constraint_node(parent_element: Element, node: Node) -> None:
         _write_constraint_node(neg, node.right)
         return
     if node.data not in FeatureIDEWriter.CTC_TYPES:
-        raise ValueError(f'Operator {node.data} cannot be written in FeatureIDE XML.')
+        raise FlamaException(f'Operator {node.data} cannot be written in FeatureIDE XML.')
     element = ElementTree.SubElement(parent_element, FeatureIDEWriter.CTC_TYPES[node.data])
     _write_constraint_node(element, node.left)
     if node.right is not None:

@@ -2,6 +2,7 @@ import json
 import logging
 from typing import Any
 
+from flamapy.core.exceptions import FlamaException
 from flamapy.core.models.ast import Node, ASTOperation
 from flamapy.core.transformations import ModelToText
 from flamapy.metamodels.fm_metamodel.models import FeatureModel, Feature, Constraint, Relation
@@ -125,7 +126,7 @@ def _get_ctc_info(ast_node: Node) -> dict[str, Any]:
         ctc_info["operands"] = [str(ast_node.data)]
     else:
         if ast_node.data not in GlencoeWriter.CTC_TYPES:
-            raise ValueError(f"Unsupported constraint type: {ast_node.data}")
+            raise FlamaException(f"Unsupported constraint type: {ast_node.data}")
         ctc_info["type"] = GlencoeWriter.CTC_TYPES[ast_node.data]
         operands = []
         left = _get_ctc_info(ast_node.left)

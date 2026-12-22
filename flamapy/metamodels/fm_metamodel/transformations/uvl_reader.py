@@ -164,7 +164,7 @@ class UVLReader(TextToModel):
                 cleaned_text = attribute_context.getText().replace('"', '')
 
                 # Raise the ValueError with the cleaned text
-                raise ValueError(f"Unknown attribute type for: {cleaned_text}")
+                raise ParsingException(f"Unknown attribute type for: {cleaned_text}")
         self._problems += [
             f"attribute '{key}' of feature '{feature.name}' is declared "
             f"{times(len(where))}{at_lines(where)}"
@@ -207,7 +207,7 @@ class UVLReader(TextToModel):
                 self.constraints_attributes[feature].append(ctc)
                 self.constraint_counter += 1
         else:
-            raise NotImplementedError(
+            raise ParsingException(
                 f"Constraint attribute of type {type(cac)} not handled."
             )
 
@@ -406,7 +406,7 @@ class UVLReader(TextToModel):
         if isinstance(ctx, UVLPythonParser.LiteralConstraintContext):
             return Node(ctx.reference().getText().replace('"', ''), node_type=NodeType.FEATURE)
 
-        raise NotImplementedError(f"Unknown type of constraint: {type(ctx)}")
+        raise ParsingException(f"Unknown type of constraint: {type(ctx)}")
 
     def _binary_ctc(self, ctx: Any, op: ASTOperation) -> Node:
         """Helper for binary operators"""
@@ -542,7 +542,7 @@ class UVLReader(TextToModel):
             if isinstance(num_func, UVLPythonParser.CeilAggregateFunctionContext):
                 return Node(ASTOperation.CEIL, ref_node)
 
-        raise NotImplementedError(f"Aggregate function not supported: {type(ctx)}")
+        raise ParsingException(f"Aggregate function not supported: {type(ctx)}")
 
     def _build_aggregate_node(self, operation: ASTOperation, references: list[Any]) -> Node:
         """Helper for Sum y Avg that can take 1 or 2 references"""

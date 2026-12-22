@@ -4,7 +4,7 @@ from xml.etree import ElementTree
 
 from flamapy.core.transformations import TextToModel
 from flamapy.core.models.ast import AST, ASTOperation
-from flamapy.core.exceptions import DuplicatedFeature, FlamaException
+from flamapy.core.exceptions import ParsingException, DuplicatedFeature, FlamaException
 from flamapy.metamodels.fm_metamodel.models import (
     Constraint,
     Feature,
@@ -128,5 +128,5 @@ class XMLReader(TextToModel):
                 else:
                     logger.warning("This XML contains non supported elements")
         else:
-            raise RuntimeError("Something is wrong on the xml")
+            raise ParsingException("Something is wrong on the xml")
         return relation

@@ -4,6 +4,7 @@ from flamapy.core.models import VariabilityModel
 from flamapy.core.transformations import ModelToModel
 
 from flamapy.metamodels.fm_metamodel.models import FeatureModel, Feature
+from .refactoring_exception import RefactoringException
 
 
 class DeletionFeature(ModelToModel):
@@ -31,7 +32,7 @@ class DeletionFeature(ModelToModel):
 
     def transform(self) -> FeatureModel | None:
         if self.feature is None:
-            raise ValueError("Feature to delete must be set before transformation.")
+            raise RefactoringException("Feature to delete must be set before transformation.")
         feature = self.feature
         if feature is not None:  # Step 1. If T does not contain F, the result is T.
             feature_to_delete = feature

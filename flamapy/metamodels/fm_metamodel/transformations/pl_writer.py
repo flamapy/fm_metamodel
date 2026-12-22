@@ -2,6 +2,7 @@ import itertools
 import math
 from enum import Enum
 
+from flamapy.core.exceptions import FlamaException
 from flamapy.core.models.ast import ASTOperation
 from flamapy.core.transformations import ModelToText
 from flamapy.metamodels.fm_metamodel.models import FeatureModel, Feature, Relation, Constraint
@@ -111,7 +112,7 @@ def get_relation_formula(relation: Relation) -> str:
     elif relation.is_cardinal():
         return get_cardinality_formula(relation)
 
-    raise ValueError(f"Unknown relation type: {relation}")
+    raise FlamaException(f"Unknown relation type: {relation}")
 
 
 def get_mandatory_formula(relation: Relation) -> str:
@@ -185,7 +186,7 @@ def get_cardinality_formula(relation: Relation) -> str:
     card_max = n_children if relation.card_max < 0 else min(relation.card_max, n_children)
     n_clauses = cardinality_clauses(card_min, card_max, n_children)
     if n_clauses > MAX_CARDINALITY_CLAUSES:
-        raise ValueError(
+        raise FlamaException(
             f'Group cardinality [{relation.card_min}..{relation.card_max}] of {parent} over '
             f'{n_children} children needs {n_clauses} clauses; the PL writer supports at most '
             f'{MAX_CARDINALITY_CLAUSES}.')

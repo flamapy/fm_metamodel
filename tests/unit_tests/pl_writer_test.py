@@ -1,6 +1,7 @@
 """PLWriter must follow the Logic2BDD expression grammar (synExpScanner.lpp / synExpParser.ypp)."""
 import pytest
 
+from flamapy.core.exceptions import FlamaException
 from flamapy.metamodels.fm_metamodel.transformations import PLWriter, UVLReader
 from flamapy.metamodels.fm_metamodel.transformations.pl_writer import PL_KEYWORDS
 
@@ -68,7 +69,7 @@ def test_pl_writer_cardinality_upper_bound(tmp_path) -> None:
 
 def test_pl_writer_rejects_huge_cardinality_groups(tmp_path) -> None:
     children = ''.join(f'            F{i}\n' for i in range(30))
-    with pytest.raises(ValueError, match='clauses'):
+    with pytest.raises(FlamaException, match='clauses'):
         PLWriter(None, _read(tmp_path, f'features\n    R\n        [15..*]\n{children}')).transform()
 
 
