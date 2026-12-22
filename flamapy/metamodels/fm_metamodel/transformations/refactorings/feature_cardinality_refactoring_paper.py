@@ -232,11 +232,14 @@ def rename_ast(ast: AST,
     stack = [ast.root]
     while stack:
         node = stack.pop()
+        if node is None:
+            continue
         if node.is_unique_term():
             node.data = mapping_names.get(node.data, node.data)
-        elif node.is_unary_op():
-            stack.append(node.left)
-        elif node.is_binary_op():
+        elif node.data in (ASTOperation.SUM, ASTOperation.AVG):
+            # The first operand of sum/avg is the name of an attribute.
+            stack.append(node.right)
+        else:
             stack.append(node.right)
             stack.append(node.left)
     return ast
