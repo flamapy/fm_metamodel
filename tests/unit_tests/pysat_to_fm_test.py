@@ -6,6 +6,8 @@ from flamapy.metamodels.fm_metamodel.transformations import UVLReader
 
 pysat = pytest.importorskip('flamapy.metamodels.pysat_metamodel')
 from flamapy.metamodels.fm_metamodel.transformations.pysat_to_fm import PysatToFM  # noqa: E402
+from flamapy.metamodels.pysat_metamodel.models import PySATModel  # noqa: E402
+from flamapy.metamodels.pysat_metamodel.operations import PySATConfigurationsNumber  # noqa: E402
 from flamapy.metamodels.pysat_metamodel.transformations import FmToPysat  # noqa: E402
 
 UVL = '''features
@@ -37,3 +39,17 @@ def test_auxiliary_variables_are_refused_with_an_explanation(tmp_path) -> None:
     assert sat.auxiliary_variables
     with pytest.raises(FlamaException, match="cnf_method='distributive'"):
         PysatToFM(sat).transform()
+
+
+@pytest.mark.parametrize('clauses, count', [
+    ([[-1], [2, 3]], 3),       # no feature is always selected: the root is a new one
+    ([[-1], [2], [-2, 3]], 1),  # the first unit clause does not select its feature
+])
+def test_unit_clauses_are_kept(clauses, count) -> None:  # flamapy/pysat_metamodel#66
+    sat = PySATModel()
+    sat.features = {1: 'A', 2: 'B', 3: 'C'}
+    sat.variables = {'A': 1, 'B': 2, 'C': 3}
+    for clause in clauses:
+        sat.add_clause(clause)
+    back = FmToPysat(PysatToFM(sat).transform()).transform()
+    assert PySATConfigurationsNumber().execute(back).get_result() == count

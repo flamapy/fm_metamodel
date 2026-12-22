@@ -17,6 +17,9 @@ class PysatToFM(ModelToModel):
     """Rebuild a flat feature model (every feature optional under the root, every clause a
     cross-tree constraint) from a SAT model.
 
+    The root is a feature that a unit clause selects. A formula without one (any DIMACS file)
+    gets an abstract root of its own, which is in every configuration.
+
     Only SAT models whose variables are all features can be converted: Tseytin auxiliary
     variables (``cnf_method='tseytin'``, or ``'auto'`` on constraints that would blow up when
     expanded) have no feature to map to, so such models are refused with an explanation.
@@ -43,7 +46,7 @@ class PysatToFM(ModelToModel):
                 f"correspond to features. Build it with FmToPysat(fm, cnf_method='distributive') "
                 f'to convert it back to a feature model.')
         # Create the tree with the root and all children as optional features
-        root_feature = self._identify_root()
+        root_feature, root_clause = self._identify_root()
         children_features = [Feature(v) 
                              for v in self.source_model.variables.keys()
                              if v != root_feature.name]
@@ -56,11 +59,11 @@ class PysatToFM(ModelToModel):
         count = 1
         constraints = []
         for clause in self.source_model.get_all_clauses():
-            if len(clause) != 1:
+            if list(clause) != root_clause:
                 node = functools.reduce(lambda left, right: Node(ASTOperation.OR,
                                         self._get_node_from_clause_term(left),
                                         self._get_node_from_clause_term(right)),
-                                        clause)
+                                        clause[1:], self._get_node_from_clause_term(clause[0]))
                 constraints.append(Constraint(f'CTC{count}', AST(node)))
                 count += 1
 
@@ -68,12 +71,15 @@ class PysatToFM(ModelToModel):
         self.destination_model = feature_model
         return feature_model
 
-    def _identify_root(self) -> Feature:
+    def _identify_root(self) -> tuple[Feature, Optional[list[int]]]:
+        """The root and the unit clause that selects it (None for a root added here)."""
         for clause in self.source_model.get_all_clauses():
-            if len(clause) == 1:
-                return Feature(self.source_model.features[clause[0]])
-        raise FlamaException('Error converting from SAT to FM. ',
-                             'There is not candidate for the root feature.')
+            if len(clause) == 1 and clause[0] > 0:
+                return Feature(self.source_model.features[clause[0]]), list(clause)
+        name = 'Root'
+        while name in self.source_model.variables:
+            name += '_'
+        return Feature(name, is_abstract=True), None
 
     def _get_node_from_clause_term(self, term: Union[Node, int]) -> Node:
         if isinstance(term, Node):
