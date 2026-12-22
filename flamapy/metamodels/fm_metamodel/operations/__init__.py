@@ -6,7 +6,6 @@ from .fm_feature_ancestors import FMFeatureAncestors
 from .fm_max_depth_tree import FMMaxDepthTree
 from .fm_estimated_configurations_number import FMEstimatedConfigurationsNumber
 from .fm_atomic_sets import FMAtomicSets
-from .fm_metrics import FMMetrics
 from .fm_generate_random_attribute import GenerateRandomAttribute
 from .fm_generate_random_feature_model import GenerateRandomFeatureModel
 from .fm_variation_points import FMVariationPoints
@@ -23,7 +22,6 @@ __all__ = [
            'FMLanguageLevel',
            'FMLeafFeatures',
            'FMMaxDepthTree',
-           'FMMetrics',
            'FMVariationPoints',
            'GenerateRandomAttribute',
            'GenerateRandomFeatureModel'
