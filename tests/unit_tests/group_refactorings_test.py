@@ -10,6 +10,7 @@ from flamapy.metamodels.fm_metamodel.transformations.refactorings import (
     MultipleGroupDecompositionRefactoring,
     MutexGroupRefactoring,
     RefactoringException,
+    StrictComplexConstraintRefactoring,
 )
 from flamapy.metamodels.fm_metamodel.transformations.refactorings.\
     multiple_group_decomposition_refactoring import needs_group_decomposition
@@ -100,3 +101,22 @@ def test_cardinality_group_clauses_reject_huge_groups(tmp_path) -> None:
     fm = _read(tmp_path, f'features\n    R\n        [15..*]\n{children}')
     with pytest.raises(RefactoringException, match='constraints'):
         CardinalityGroupRefactoring(copy.deepcopy(fm), clauses=True).transform()
+
+
+def _products(fm, names) -> set[frozenset[str]]:
+    from flamapy.metamodels.bdd_metamodel.operations import BDDConfigurations
+    from flamapy.metamodels.bdd_metamodel.transformations import FmToBDD
+    return {frozenset(str(f) for f in configuration.get_selected_elements()) & names
+            for configuration in BDDConfigurations().execute(FmToBDD(fm).transform()).get_result()}
+
+
+@pytest.mark.parametrize('group', ['optional', 'or'])
+@pytest.mark.parametrize('constraint', ['A | B | C', 'A | !B | !C', '(A => B) | C', '!A | !B | !C'])
+def test_strict_complex_constraint_keeps_the_products(tmp_path, group, constraint) -> None:
+    fm = _read(tmp_path, f'features\n    R\n        {group}\n            A\n            B\n'
+                         f'            C\nconstraints\n    {constraint}\n')
+    names = frozenset(f.name for f in fm.get_features())
+    expected = _products(fm, names)
+    refactored = StrictComplexConstraintRefactoring(copy.deepcopy(fm)).transform()
+    assert not refactored.get_strictcomplex_constraints()
+    assert _products(refactored, names) == expected

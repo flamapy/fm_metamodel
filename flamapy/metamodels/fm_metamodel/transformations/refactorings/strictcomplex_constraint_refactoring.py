@@ -70,7 +70,7 @@ class StrictComplexConstraintRefactoring(FMRefactoring):
                     self.feature_model, feat), parent=new_or, is_abstract=True)
                 features.append(new_feature)
                 ast_op = ASTOperation.REQUIRES if positive else ASTOperation.EXCLUDES
-                ctc = Constraint(FMRefactoring.get_new_ctc_name(self.feature_model, 'CTC'),
+                ctc = Constraint(FMRefactoring.get_new_constraint_name(self.feature_model, 'CTC'),
                                  AST.create_binary_operation(ast_op,
                                  Node(new_feature.name), Node(feat)))
                 ctcs_names.append(ctc.name)
