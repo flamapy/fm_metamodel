@@ -4,6 +4,9 @@ from typing import Any, Optional
 from flamapy.core.exceptions import FlamaException
 from flamapy.core.models.ast import ASTOperation, Node
 from flamapy.core.transformations import ModelToText
+from flamapy.metamodels.fm_metamodel.transformations.constraint_support import (
+    reject_non_boolean_constraints,
+)
 from flamapy.metamodels.fm_metamodel.transformations.uvl_writer import xor_as_negated_equivalence
 from flamapy.metamodels.fm_metamodel.models import (
     Attribute,
@@ -44,24 +47,28 @@ class AFMWriter(ModelToText):
     as plain features. Typed features and feature cardinalities cannot be written: the writer
     rejects them. Attributes are written with an Integer range domain, a discrete domain or,
     without a domain, the single value they hold; attributes with other values (lists,
-    nested attributes) are omitted. Only the logical constraints are written, as in the other
-    text writers; AFM has no XOR, so ``A XOR B`` is written as ``NOT (A IFF B)`` (the rewrite
-    the UVL and FeatureIDE writers share).
+    nested attributes) are omitted. A model with arithmetic, aggregate or string constraints is
+    rejected; ``boolean_only=True`` writes its Boolean part, with a warning. AFM has no XOR, so
+    ``A XOR B`` is written as ``NOT (A IFF B)`` (the rewrite the UVL and FeatureIDE writers
+    share).
     """
 
     @staticmethod
     def get_destination_extension() -> str:
         return 'afm'
 
-    def __init__(self, path: Optional[str], source_model: FeatureModel):
+    def __init__(self, path: Optional[str], source_model: FeatureModel, *,
+                 boolean_only: bool = False):
         self.path = path
         self.model = source_model
+        self.boolean_only = boolean_only
         self.mapping_names: dict[str, str] = {}
         # (feature name, attribute name) -> the attribute name written.
         self.mapping_attribute_names: dict[tuple[str, str], str] = {}
 
     def transform(self) -> str:
         self._check_representable()
+        reject_non_boolean_constraints(self.model, 'AFM', self.boolean_only)
         self.mapping_names = feature_names(self.model)
         serialized_model = (self.serialize_relationships() + self.serialize_attributes()
                             + self.serialize_constraints())

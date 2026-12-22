@@ -29,11 +29,3 @@ def test_xml_writer_expresses_binary_constraints(tmp_path, constraint) -> None:
     writer.transform()
     assert writer.skipped_constraints == []
     assert _count(XMLReader(str(out)).transform()) == _count(fm)
-
-
-def test_xml_writer_reports_what_it_skips(tmp_path) -> None:
-    fm = _read_uvl(tmp_path, 'features\n    R\n        optional\n            A\n            B\n'
-                             '            C\nconstraints\n    A => B | C\n')
-    writer = XMLWriter(str(tmp_path / 'out.xml'), fm)
-    writer.transform()
-    assert len(writer.skipped_constraints) == 1

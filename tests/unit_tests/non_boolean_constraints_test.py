@@ -8,7 +8,7 @@ from flamapy.metamodels.fm_metamodel.models import ClauseSet
 from flamapy.metamodels.fm_metamodel.operations.fm_language_level import (
     calculate_language_level)
 from flamapy.metamodels.fm_metamodel.transformations import (
-    GlencoeWriter, PLWriter, SPLOTWriter, UVLReader, XMLReader, XMLWriter)
+    AFMWriter, GlencoeWriter, PLWriter, SPLOTWriter, UVLReader, XMLReader, XMLWriter)
 
 ARITHMETIC = ('features\n    R\n        mandatory\n            A {Price 5}\n'
               '        optional\n            B {Price 4}\nconstraints\n    A.Price + B.Price < 6\n')
@@ -21,15 +21,15 @@ def _read(tmp_path, text: str):
     return UVLReader(str(src)).transform()
 
 
-@pytest.mark.parametrize('writer', [SPLOTWriter, PLWriter, GlencoeWriter, XMLWriter],
-                         ids=['splot', 'pl', 'glencoe', 'fama'])
+@pytest.mark.parametrize('writer', [SPLOTWriter, PLWriter, GlencoeWriter, XMLWriter, AFMWriter],
+                         ids=['splot', 'pl', 'glencoe', 'fama', 'afm'])
 def test_writers_reject_non_boolean_constraints(tmp_path, writer) -> None:
     with pytest.raises(FlamaException, match=r'non-Boolean constraint.*A\.Price \+ B\.Price\)? < 6'):
         writer(str(tmp_path / 'out'), _read(tmp_path, ARITHMETIC)).transform()
 
 
-@pytest.mark.parametrize('writer', [SPLOTWriter, PLWriter, GlencoeWriter, XMLWriter],
-                         ids=['splot', 'pl', 'glencoe', 'fama'])
+@pytest.mark.parametrize('writer', [SPLOTWriter, PLWriter, GlencoeWriter, XMLWriter, AFMWriter],
+                         ids=['splot', 'pl', 'glencoe', 'fama', 'afm'])
 def test_writers_still_write_boolean_models(tmp_path, writer) -> None:
     assert writer(str(tmp_path / 'out'), _read(tmp_path, BOOLEAN)).transform()
 
@@ -120,8 +120,14 @@ def test_fama_xml_writes_a_conjunction_as_several_relations(tmp_path, constraint
     assert sorted(f'{n.left.data} {n.data.value.lower()} {n.right.data}' for n in read) == expected
 
 
-def test_fama_xml_skips_what_it_cannot_express(tmp_path) -> None:
+def test_fama_xml_rejects_what_it_cannot_express_unless_told_to_skip_it(tmp_path) -> None:
     fm = _read(tmp_path, 'features\n    R\n        optional\n            A\n            B\n'
                          '            C\nconstraints\n    A => B | C\n    A => B\n')
-    writer = XMLWriter(str(tmp_path / 'out.xml'), fm)
-    assert 'requires' in writer.transform() and len(writer.skipped_constraints) == 1
+    out = tmp_path / 'out.xml'
+    with pytest.raises(FlamaException, match=r'FaMa XML cannot represent 1 constraint.*A => \(?B \| C'):
+        XMLWriter(str(out), fm).transform()
+    assert not out.exists()
+    writer = XMLWriter(str(out), fm, skip_unsupported_constraints=True)
+    with pytest.warns(UserWarning, match='leaves out 1 constraint') as record:
+        assert 'requires' in writer.transform()
+    assert len(writer.skipped_constraints) == 1 and record[0].filename == __file__

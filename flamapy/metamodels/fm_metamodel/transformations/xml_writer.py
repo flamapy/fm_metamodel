@@ -1,16 +1,16 @@
-import logging
+import warnings
 from xml.dom import minidom
 import xml.etree.ElementTree as ET
 
+from flamapy.core.exceptions import FlamaException
 from flamapy.core.models.ast import ASTOperation, Node
 from flamapy.core.transformations import ModelToText
 
-from flamapy.metamodels.fm_metamodel.models import Feature, FeatureModel, Relation
+from flamapy.metamodels.fm_metamodel.models import Constraint, Feature, FeatureModel, Relation
 from flamapy.metamodels.fm_metamodel.transformations.constraint_support import (
+    describe_constraints,
     reject_non_boolean_constraints,
 )
-
-logger = logging.getLogger(__name__)
 
 _Relation = tuple[str, str, str]  # ('requires' | 'excludes', feature, feature)
 
@@ -22,10 +22,11 @@ class XMLWriter(ModelToText):
     and compatible with the FaMA analysis tool.
 
     The format only has requires/excludes cross-tree constraints. A constraint that is
-    equivalent to several of them (``A => B & C``) is written as such. Other Boolean
-    constraints are skipped with a warning; inspect ``skipped_constraints`` after calling
-    ``transform()`` to retrieve the ones that were dropped. A model with arithmetic, aggregate
-    or string constraints is rejected; ``boolean_only=True`` writes its Boolean part.
+    equivalent to several of them (``A => B & C``) is written as such. A model
+    with any other constraint is rejected, because the file would describe a different model:
+    ``boolean_only=True`` leaves out the arithmetic, aggregate and string constraints, and
+    ``skip_unsupported_constraints=True`` the Boolean ones that the format cannot express, both
+    with a warning. The latter are in ``skipped_constraints`` after ``transform()``.
     """
 
     @staticmethod
@@ -33,10 +34,12 @@ class XMLWriter(ModelToText):
         return 'xml'
 
     def __init__(self, path: str, source_model: FeatureModel, *,
-                 boolean_only: bool = False) -> None:
+                 boolean_only: bool = False,
+                 skip_unsupported_constraints: bool = False) -> None:
         self._path = path
         self._source_model = source_model
         self._boolean_only = boolean_only
+        self._skip_unsupported = skip_unsupported_constraints
         self.skipped_constraints: list[str] = []
 
     def transform(self) -> str:
@@ -96,17 +99,30 @@ class XMLWriter(ModelToText):
         """
         requires_list: list[tuple[str, str]] = []
         excludes_list: list[tuple[str, str]] = []
+        unsupported: list[Constraint] = []
         for constraint in self._source_model.get_logical_constraints():
             relations = _binary_relations(constraint.ast.root)
             if relations is None:
-                raw = str(constraint)
-                logger.warning('Constraint skipped (unsupported in XML format): %s', raw)
-                self.skipped_constraints.append(raw)
+                unsupported.append(constraint)
                 continue
             for kind, origin, destination in relations:
                 target = requires_list if kind == 'requires' else excludes_list
                 target.append((origin, destination))
+        self._handle_unsupported(unsupported)
         return requires_list, excludes_list
+
+    def _handle_unsupported(self, constraints: list[Constraint]) -> None:
+        if not constraints:
+            return
+        described = (f'{len(constraints)} constraint(s) of the model that are not requires or '
+                     f'excludes relations ({describe_constraints(constraints)})')
+        if not self._skip_unsupported:
+            raise FlamaException(
+                f'FaMa XML cannot represent {described}; writing the model without them would '
+                'describe a different model. The UVL writer keeps them; '
+                'skip_unsupported_constraints=True leaves them out.')
+        self.skipped_constraints = [str(constraint) for constraint in constraints]
+        warnings.warn(f'FaMa XML leaves out {described}.', UserWarning, stacklevel=4)
 
 
 def _binary_relations(node: Node) -> list[_Relation] | None:
