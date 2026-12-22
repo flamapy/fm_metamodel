@@ -4,6 +4,7 @@ from enum import Enum
 
 from flamapy.core.exceptions import FlamaException
 from flamapy.core.models import AST, VariabilityModel, VariabilityElement, ASTOperation, NodeType
+from flamapy.core.models.language_level import LanguageLevel
 from flamapy.core.models.ast import LOGICAL_OPERATORS, ARITHMETIC_OPERATORS, AGGREGATION_OPERATORS
 from flamapy.core.models.ast import simplify_formula, propagate_negation, to_cnf
 
@@ -431,6 +432,26 @@ class FeatureModel(VariabilityModel):
             uvl = UVLWriter(path=None, source_model=self).transform()  # type: ignore[arg-type]
             self._canonical_hash = hashlib.sha256(uvl.encode('utf-8')).hexdigest()
         return self._canonical_hash
+
+    def language_level(self) -> LanguageLevel:
+        """The UVL language level that a backend must support to analyse the whole model."""
+        # Lazy: operations import models, so this import cannot be top-level.
+        from flamapy.metamodels.fm_metamodel.operations.fm_language_level import (  # noqa: PLC0415  pylint: disable=import-outside-toplevel,cyclic-import
+            calculate_language_level,
+        )
+        return calculate_language_level(self)
+
+    def resolve_imports(self) -> 'FeatureModel':
+        """One tree with the imported models in it: without this they would count as leaf
+        features, and their features and constraints would be ignored."""
+        if not self.imports:
+            return self
+        # Lazy: transformations import models, so this import cannot be top-level.
+        from flamapy.metamodels.fm_metamodel.transformations import FlatFM  # noqa: PLC0415  pylint: disable=import-outside-toplevel,cyclic-import
+        return FlatFM(self).transform()
+
+    def size(self) -> int:
+        return len(self.get_features())
 
     def get_relations(self, feature: Optional["Feature"] = None) -> list["Relation"]:
         if self.root is None or self.root.is_empty():

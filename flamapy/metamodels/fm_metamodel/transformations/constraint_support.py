@@ -73,3 +73,19 @@ def warn_non_boolean_constraints(feature_model: FeatureModel, encoding: str,
             f'model ({describe_constraints(unsupported)}), so results computed on it are not '
             'exact for this model. The Z3 backend reasons over them.',
             UserWarning, stacklevel=stacklevel)
+    warn_feature_cardinalities(feature_model, encoding, stacklevel + 1)
+
+
+def warn_feature_cardinalities(feature_model: FeatureModel, encoding: str,
+                               stacklevel: int = 3) -> None:
+    """Warn that `encoding` ignores the feature cardinalities of the model, if any: no backend
+    analyses them, so a `[0..2]` feature counts as an ordinary one."""
+    multiple = [feature.name for feature in feature_model.get_features()
+                if feature.is_multifeature()]
+    if multiple:
+        shown = ', '.join(multiple[:MAX_SHOWN])
+        more = f' and {len(multiple) - MAX_SHOWN} more' if len(multiple) > MAX_SHOWN else ''
+        warnings.warn(
+            f'The {encoding} ignores the cardinality of {len(multiple)} feature(s) of the model '
+            f'({shown}{more}), so results computed on it are not exact for this model.',
+            UserWarning, stacklevel=stacklevel)
