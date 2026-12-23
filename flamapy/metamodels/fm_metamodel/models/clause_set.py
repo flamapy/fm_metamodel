@@ -8,7 +8,7 @@ classmethod builder rather than as a transformation (flamapy transformations are
 The SAT plugin (`FmToPysat`) and the compilation/counting plugins (sdd, dnnf, sharpsat) all build
 their representation from this single encoding.
 """
-import itertools
+import math
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
@@ -20,6 +20,14 @@ from flamapy.metamodels.fm_metamodel.models.feature_model import (
     Feature,
     Relation,
     Constraint,
+)
+from flamapy.metamodels.fm_metamodel.models.group_clauses import (
+    MAX_GROUP_CLAUSES,
+    at_least_count,
+    at_least_sets,
+    at_most_count,
+    at_most_sets,
+    group_bounds,
 )
 
 
@@ -35,7 +43,7 @@ class ClauseSet:
     clauses: list[list[int]] = field(default_factory=list)
     variables: dict[str, int] = field(default_factory=dict)   # feature name -> variable id
     features: dict[int, str] = field(default_factory=dict)    # variable id -> feature name
-    auxiliary_variables: set[int] = field(default_factory=set)  # Tseytin aux ids (non-feature)
+    auxiliary_variables: set[int] = field(default_factory=set)  # aux ids (non-feature)
     original_model: Optional[FeatureModel] = None
     # Provenance: the clauses grouped by their source (root feature / relation / constraint),
     # labelled by ``str(source)``. Needed by diagnosis (clause → constraint mapping); ignored by
@@ -52,7 +60,9 @@ class ClauseSet:
     ) -> 'ClauseSet':
         """Encode ``feature_model`` into CNF.
 
-        ``cnf_method`` controls only how cross-tree constraints are turned into clauses:
+        ``cnf_method`` controls how cross-tree constraints are turned into clauses, and whether
+        large [min..max] groups may use a counter with auxiliary variables (all but
+        ``'distributive'``, see `group_clauses`):
         ``'distributive'`` expands them directly, ``'tseytin'`` introduces auxiliary variables
         for a compact, model-count-preserving encoding, and ``'auto'`` (the default since 2.9)
         decides per constraint: it expands a constraint directly unless the expansion would be
@@ -133,7 +143,7 @@ def use_tseytin(ast: AST) -> bool:
 
 
 class _Encoder:
-    """Ported ~1:1 from the SAT plugin's FmToPysat so the produced clauses are identical."""
+    """Builds the clauses of a ClauseSet, one source (root, relation, constraint) at a time."""
 
     def __init__(self, cnf_method: str) -> None:
         self.cnf_method = cnf_method
@@ -215,24 +225,60 @@ class _Encoder:
         return clauses
 
     def _add_constraint_relation(self, relation: Relation) -> list[list[int]]:
+        """A [min..max] group. A bound that would need too many clauses over the features alone
+        is stated on a counter of the selected children instead (never with 'distributive',
+        which does not add variables)."""
         parent = self._get_variable(relation.parent.name)
-        card_min = relation.card_min
-        card_max = relation.card_max if relation.card_max != -1 else len(relation.children)
-        clauses = []
-        for val in range(len(relation.children) + 1):
-            if val < card_min or val > card_max:
-                for combination in itertools.combinations(relation.children, val):
-                    cnf = [-parent]
-                    for feat in relation.children:
-                        if feat in combination:
-                            cnf.append(-self._get_variable(feat.name))
-                        else:
-                            cnf.append(self._get_variable(feat.name))
-                    clauses.append(cnf)
+        children = list(dict.fromkeys(self._get_variable(c.name) for c in relation.children))
+        card_min, card_max = group_bounds(relation)
+        size = len(children)
         # Every selected child implies the parent: one binary clause per child.
-        for feat in relation.children:
-            clauses.append([-self._get_variable(feat.name), parent])
+        clauses = [[-child, parent] for child in children]
+        limit = math.inf if self.cnf_method == 'distributive' else MAX_GROUP_CLAUSES
+        count_min = at_least_count(size, card_min) > limit
+        count_max = at_most_count(size, card_max) > limit
+        if not count_min:
+            clauses += [[-parent, *some] for some in at_least_sets(children, card_min)]
+        if not count_max:
+            clauses += [[-child for child in some] for some in at_most_sets(children, card_max)]
+        if count_min or count_max:
+            top = max(card_min if count_min else 0, card_max + 1 if count_max else 0)
+            gates, at_least = self._add_counter(children, top)
+            clauses += gates
+            if count_min:
+                clauses.append([-parent, at_least[card_min]])
+            if count_max:
+                clauses.append([-at_least[card_max + 1]])
         return clauses
+
+    def _add_counter(self, literals: list[int], top: int) -> tuple[list[list[int]], dict[int, int]]:
+        """A sequential counter: the clauses that define it, and for each j in 1..top the
+        variable that says that at least j literals are true.
+
+        Each variable is equivalent to its definition, as Tseytin gates are, so an assignment of
+        the features determines the auxiliary variables and the number of models is kept.
+        """
+        clauses: list[list[int]] = []
+        previous: dict[int, int] = {}  # j -> "at least j of the literals seen so far"
+        for seen, literal in enumerate(literals, start=1):
+            current: dict[int, int] = {}
+            for j in range(1, min(seen, top) + 1):
+                if seen == 1:
+                    current[j] = literal
+                    continue
+                # current[j] <=> previous[j] | (literal & previous[j - 1]), where previous[0]
+                # is true and previous[seen] is false.
+                gate = self._new_auxiliary()
+                current[j] = gate
+                already = [previous[j]] if j in previous else []
+                before = [previous[j - 1]] if j > 1 else []
+                clauses += [[-variable, gate] for variable in already]
+                clauses.append([-literal, *(-variable for variable in before), gate])
+                clauses.append([-gate, *already, literal])
+                if before:
+                    clauses.append([-gate, *already, *before])
+            previous = current
+        return clauses, previous
 
     def _add_relation(self, relation: Relation) -> None:
         if relation.is_mandatory():
@@ -251,11 +297,14 @@ class _Encoder:
     def _allocate_auxiliary(self, aux_names: list[str]) -> dict[str, int]:
         aux_map: dict[str, int] = {}
         for name in aux_names:
-            var = self.counter
-            self.counter += 1
-            aux_map[name] = var
-            self.auxiliary_variables.add(var)
+            aux_map[name] = self._new_auxiliary()
         return aux_map
+
+    def _new_auxiliary(self) -> int:
+        variable = self.counter
+        self.counter += 1
+        self.auxiliary_variables.add(variable)
+        return variable
 
     def _add_constraint(self, ctc: Constraint) -> None:
         method = self.cnf_method

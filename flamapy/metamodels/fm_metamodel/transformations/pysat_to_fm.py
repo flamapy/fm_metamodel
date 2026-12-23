@@ -23,8 +23,8 @@ class PysatToFM(ModelToModel):
     The root is a feature that a unit clause selects. A formula without one (any DIMACS file)
     gets an abstract root of its own, which is in every configuration.
 
-    Only SAT models whose variables are all features can be converted: Tseytin auxiliary
-    variables (``cnf_method='tseytin'``, or ``'auto'`` on constraints that would blow up when
+    Only SAT models whose variables are all features can be converted: auxiliary variables
+    (``cnf_method='tseytin'``, or ``'auto'`` on constraints and groups that would blow up when
     expanded) have no feature to map to, so such models are refused with an explanation.
     """
 
@@ -47,7 +47,7 @@ class PysatToFM(ModelToModel):
         auxiliary = getattr(self.source_model, 'auxiliary_variables', None)
         if auxiliary:
             raise FlamaException(
-                f'The SAT model has {len(auxiliary)} Tseytin auxiliary variables, which do not '
+                f'The SAT model has {len(auxiliary)} auxiliary variables, which do not '
                 f"correspond to features. Build it with FmToPysat(fm, cnf_method='distributive') "
                 f'to convert it back to a feature model.')
         # Create the tree with the root and all children as optional features
