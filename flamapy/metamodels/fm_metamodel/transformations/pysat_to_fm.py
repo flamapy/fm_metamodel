@@ -1,16 +1,19 @@
 import functools
-from typing import Optional, Union
+from importlib.util import find_spec
+from typing import TYPE_CHECKING, Optional, Union
 
 from flamapy.core.models.ast import AST, Node, ASTOperation
 from flamapy.core.transformations import ModelToModel
-from flamapy.core.exceptions import FlamaException
+from flamapy.core.exceptions import FlamaException, PluginNotFound
 from flamapy.metamodels.fm_metamodel.models.feature_model import (
     FeatureModel,
     Constraint,
     Feature,
     Relation,
 )
-from flamapy.metamodels.pysat_metamodel.models import PySATModel
+
+if TYPE_CHECKING:  # the SAT plugin is optional, and the framework imports this module without it
+    from flamapy.metamodels.pysat_metamodel.models import PySATModel
 
 
 class PysatToFM(ModelToModel):
@@ -33,8 +36,10 @@ class PysatToFM(ModelToModel):
     def get_destination_extension() -> str:
         return 'fm'
 
-    def __init__(self, source_model: PySATModel) -> None:
-        self.source_model: PySATModel = source_model
+    def __init__(self, source_model: 'PySATModel') -> None:
+        if find_spec('flamapy.metamodels.pysat_metamodel') is None:
+            raise PluginNotFound('PysatToFM needs the SAT plugin: pip install flamapy-sat')
+        self.source_model: 'PySATModel' = source_model
         self.counter: int = 1
         self.destination_model: Optional[FeatureModel] = None
 

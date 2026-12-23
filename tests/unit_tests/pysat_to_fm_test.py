@@ -1,7 +1,11 @@
 """PysatToFM on SAT models with and without Tseytin auxiliary variables."""
+import subprocess
+import sys
+
 import pytest
 
-from flamapy.core.exceptions import FlamaException
+from flamapy.core.exceptions import FlamaException, PluginNotFound
+from flamapy.metamodels.fm_metamodel.transformations import pysat_to_fm
 from flamapy.metamodels.fm_metamodel.transformations import UVLReader
 
 pysat = pytest.importorskip('flamapy.metamodels.pysat_metamodel')
@@ -53,3 +57,27 @@ def test_unit_clauses_are_kept(clauses, count) -> None:  # flamapy/pysat_metamod
         sat.add_clause(clause)
     back = FmToPysat(PysatToFM(sat).transform()).transform()
     assert PySATConfigurationsNumber().execute(back).get_result() == count
+
+
+def test_without_the_sat_plugin_only_this_transformation_fails() -> None:
+    """The framework imports every module of a plugin, and flamapy-sat is optional."""
+    script = '''
+import sys
+from importlib.machinery import PathFinder
+
+class NoSat(PathFinder):
+    @classmethod
+    def find_spec(cls, name, path=None, target=None):
+        if name == "flamapy.metamodels.pysat_metamodel":
+            raise ModuleNotFoundError(name)
+
+sys.meta_path.insert(0, NoSat)
+from flamapy.metamodels.fm_metamodel.transformations.pysat_to_fm import PysatToFM
+'''
+    subprocess.run([sys.executable, '-c', script], check=True)
+
+
+def test_the_missing_sat_plugin_is_named(monkeypatch) -> None:
+    monkeypatch.setattr(pysat_to_fm, 'find_spec', lambda name: None)
+    with pytest.raises(PluginNotFound, match='pip install flamapy-sat'):
+        PysatToFM(None)
