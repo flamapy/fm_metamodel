@@ -261,7 +261,10 @@ class Constraint:
         self._ast = ast
 
     def get_features(self) -> list[str]:
-        """List of features' names involved in the constraint, without repetitions."""
+        """The names of the features in the constraint, without repetitions.
+
+        Names and not `Feature` objects, unlike `FeatureModel.get_features()`: a constraint
+        does not know its model. `FeatureModel.get_feature_by_name()` gives the object."""
         return list(dict.fromkeys(node.data for node in self.ast.get_feature_nodes()))
 
     def is_logical_constraint(self) -> bool:
@@ -441,6 +444,7 @@ class FeatureModel(VariabilityModel):
         return relations
 
     def get_features(self) -> list["Feature"]:
+        """The features of the tree, as objects. `Constraint.get_features()` gives names."""
         features: list["Feature"] = []
         if self.root is not None:
             features.append(self.root)
