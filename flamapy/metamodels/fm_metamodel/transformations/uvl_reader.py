@@ -4,7 +4,7 @@ import warnings
 from collections import defaultdict
 from typing import Any, Optional, Union
 
-from antlr4 import CommonTokenStream, FileStream
+from antlr4 import FileStream
 from antlr4.error.ErrorListener import ErrorListener
 from uvl.UVLPythonParser import UVLPythonParser
 
@@ -12,6 +12,7 @@ from flamapy.core.exceptions import FlamaException, ParsingException
 from flamapy.core.transformations import TextToModel
 from flamapy.core.models.ast import AST, ASTOperation, Node, NodeType
 from flamapy.metamodels.fm_metamodel.transformations._uvl_lexer import uvl_lexer
+from flamapy.metamodels.fm_metamodel.transformations._uvl_parser import uvl_parser
 from flamapy.metamodels.fm_metamodel.models import (
     Constraint,
     Feature,
@@ -100,15 +101,13 @@ class UVLReader(TextToModel):
         input_stream = FileStream(absolute_path, encoding="utf-8")
         lexer = uvl_lexer(input_stream)
 
-        stream = CommonTokenStream(lexer)
-        parser = UVLPythonParser(stream)
-
         # A character the lexer cannot tokenize is reported, not silently skipped: as a
         # warning by default (the model is read without it, as before) and as an error with
         # strict=True. Syntax errors of the parser always make the reader fail.
         lexer_listener = CustomErrorListener()
         lexer.removeErrorListeners()
         lexer.addErrorListener(lexer_listener)
+        parser = uvl_parser(lexer)
         error_listener = CustomErrorListener()
         parser.removeErrorListeners()
         parser.addErrorListener(error_listener)
