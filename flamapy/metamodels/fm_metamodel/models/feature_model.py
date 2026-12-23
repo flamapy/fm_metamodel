@@ -587,9 +587,9 @@ class FeatureModel(VariabilityModel):
 
 
 class Range:
-    def __init__(self, min_value: int, max_value: int):
-        self.min_value: int = min_value
-        self.max_value: int = max_value
+    def __init__(self, min_value: int | float, max_value: int | float):
+        self.min_value: int | float = min_value
+        self.max_value: int | float = max_value
 
     def __str__(self) -> str:
         return "[ " + str(self.min_value) + " to " + str(self.max_value) + "]"
