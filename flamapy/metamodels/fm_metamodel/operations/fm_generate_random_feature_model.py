@@ -104,8 +104,8 @@ class GenerateRandomFeatureModel(Operation):
 
         assignments: dict[str, list[str]] = {name: [] for name in names}
         for name in names[1:]:
-            parent = rng.choice(names[: names.index(name)])
-            assignments[parent].append(name)
+            parent_name = rng.choice(names[: names.index(name)])
+            assignments[parent_name].append(name)
 
         for parent_name, kids in assignments.items():
             if not kids:

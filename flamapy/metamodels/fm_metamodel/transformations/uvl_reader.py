@@ -546,7 +546,8 @@ class UVLReader(TextToModel):
 
     def _build_aggregate_node(self, operation: ASTOperation, references: list[Any]) -> Node:
         """Helper for Sum y Avg that can take 1 or 2 references"""
-        nodes = [Node(r.getText().replace('"', ''), node_type=NodeType.FEATURE) for r in references]
+        nodes: list[Any] = [Node(r.getText().replace('"', ''), node_type=NodeType.FEATURE)
+                            for r in references]
         return Node(operation, *nodes)
 
     def process_includes(

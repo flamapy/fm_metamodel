@@ -71,7 +71,7 @@ class XMLReader(TextToModel):
             destination = self.name_feature[el_require]
             operator_type = ASTOperation.REQUIRES
 
-        if origin is None or destination is None:
+        if origin is None or destination is None or operator_type is None:
             raise FlamaException('origin or destination not found')
 
         return Constraint(
