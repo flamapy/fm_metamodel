@@ -121,3 +121,15 @@ def test_arithmetic_constraints_are_rejected(tmp_path) -> None:
     # Writing the model without them would describe a different model (flamapy/flamapy#5)
     with pytest.raises(FlamaException, match=r'non-Boolean constraint.*A\.Price > 2'):
         _write_read(tmp_path, 'features\n    R\n        optional\n            A {Price 3}\n            B\nconstraints\n    A => B\n    A.Price > 2\n')
+
+def test_the_framework_writes_and_reads_the_same_extension(tmp_path) -> None:
+    from flamapy.core.discover import DiscoverMetamodels
+    model = tmp_path / 'in.uvl'
+    model.write_text('features\n\tR\n\t\toptional\n\t\t\tA\n\t\t\tB\nconstraints\n\tA => B\n')
+    search = DiscoverMetamodels()
+    fm = search.use_transformation_t2m(str(model), 'fm')
+    out = str(tmp_path / 'out.fide')
+    assert '<featureModel>' in search.use_transformation_m2t(fm, out)
+    assert _count(search.use_transformation_t2m(out, 'fm')) == _count(fm)
+    # .xml is still the format of FaMa
+    assert '<feature-model' in search.use_transformation_m2t(fm, str(tmp_path / 'out.xml'))

@@ -36,7 +36,8 @@ class FeatureIDEWriter(ModelToText):
     abstract features and constraints but keeps the configurations of the original features.
 
     FeatureIDE's XML constraints are propositional: only the logical constraints of the model are
-    written; arithmetic and other non-Boolean constraints are omitted (as in PLWriter).
+    written, and a model with arithmetic or other non-Boolean constraints is rejected, or, with
+    ``boolean_only=True``, written without them.
     """
 
     CTC_TYPES = {ASTOperation.NOT: FeatureIDEReader.TAG_NOT,
@@ -48,7 +49,7 @@ class FeatureIDEWriter(ModelToText):
 
     @staticmethod
     def get_destination_extension() -> str:
-        return '.xml'
+        return 'fide'  # that of FeatureIDEReader: 'xml' is FaMa's
 
     def __init__(self, path: str, source_model: FeatureModel,
                  apply_refactorings: bool = False, *, boolean_only: bool = False) -> None:
