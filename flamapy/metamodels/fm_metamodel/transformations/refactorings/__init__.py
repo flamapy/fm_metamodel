@@ -10,12 +10,17 @@ from .cardinality_group_refactoring import CardinalityGroupRefactoring
 from .pseudocomplex_constraint_refactoring import PseudoComplexConstraintRefactoring
 from .strictcomplex_constraint_refactoring import StrictComplexConstraintRefactoring
 from .feature_cardinality_refactoring import FeatureCardinalityRefactoring
+from .simple_constraint_refactoring import (
+    ExcludesConstraintRefactoring,
+    RequiresConstraintRefactoring,
+)
 
 
 __all__ = [
            'CardinalityGroupRefactoring',
            'CommitmentFeature',
            'DeletionFeature',
+           'ExcludesConstraintRefactoring',
            'FMRefactoring',
            'FeatureCardinalityRefactoring',
            'MultipleGroupDecompositionRefactoring',
@@ -23,6 +28,7 @@ __all__ = [
            'OrMandatoryRefactoring',
            'PseudoComplexConstraintRefactoring',
            'RefactoringException',
+           'RequiresConstraintRefactoring',
            'StrictComplexConstraintRefactoring',
            'XorMandatoryRefactoring'
            ]
