@@ -149,10 +149,16 @@ def test_nothing_is_copied_when_the_tree_can_say_it(tmp_path, constraint, remove
 
 def test_an_xor_is_not_an_excludes() -> None:
     root = Feature('R')
-    root.add_relation(Relation(root, [Feature('A')], 0, 1))
-    root.add_relation(Relation(root, [Feature('B')], 0, 1))
+    for name in 'AB':
+        root.add_relation(Relation(root, [Feature(name)], 0, 1))
     xor = Constraint('c', AST.create_simple_binary_operation(ASTOperation.XOR, 'A', 'B'))
-    assert ExcludesConstraintRefactoring(FeatureModel(root, [xor])).get_instances() == []
+    model = FeatureModel(root, [xor])
+    assert model.get_excludes_constraints() == model.get_simple_constraints() == []
+    assert model.get_complex_constraints() == model.get_strictcomplex_constraints() == [xor]
+    assert ExcludesConstraintRefactoring(model).get_instances() == []
+    products = _products(model)
+    refactored = StrictComplexConstraintRefactoring(model).transform()
+    assert set(_only(_products(refactored), {'R', 'A', 'B'})) == set(products)
 
 
 def test_a_model_without_products(tmp_path) -> None:

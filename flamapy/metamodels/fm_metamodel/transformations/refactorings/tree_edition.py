@@ -190,11 +190,10 @@ def requires_features(constraint: Constraint) -> Optional[tuple[str, str]]:
 
 
 def excludes_features(constraint: Constraint) -> Optional[tuple[str, str]]:
-    """The names in 'left excludes right', or None if the constraint is not an excludes. An XOR
-    is not: it needs one of the two features."""
-    root = constraint.ast.root
-    if root.data == ASTOperation.XOR or not constraint.is_excludes_constraint():
+    """The names in 'left excludes right', or None if the constraint is not an excludes."""
+    if not constraint.is_excludes_constraint():
         return None
+    root = constraint.ast.root
     left, right = (node.left if node.data == ASTOperation.NOT else node
                    for node in (root.left, root.right))
     return left.data, right.data

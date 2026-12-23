@@ -319,10 +319,11 @@ class Constraint:
         return False
 
     def is_excludes_constraint(self) -> bool:
-        """Return true if the constraint is an excludes constraint."""
+        """Return true if the constraint is an excludes constraint. An XOR is not: it also needs
+        one of the two features."""
         root_op = self._ast.root
         if root_op.is_binary_op():
-            if root_op.data in [ASTOperation.EXCLUDES, ASTOperation.XOR]:
+            if root_op.data == ASTOperation.EXCLUDES:
                 return root_op.left.is_term() and root_op.right.is_term()
 
             if root_op.data in [ASTOperation.REQUIRES, ASTOperation.IMPLIES]:
